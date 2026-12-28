@@ -9,6 +9,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 #include "slic3r/Utils/bambu_networking.hpp"
+#include "slic3r/GUI/Jobs/PrintJob.hpp"
 
 #include "plugin_test_utils.hpp"
 
@@ -246,4 +247,14 @@ TEST_CASE_METHOD(PluginFolderFixture, "Legacy series never adopts discovered bui
             REQUIRE_FALSE(info.is_loaded);
         }
     }
+}
+
+TEST_CASE("Only a command the Bambu plug-in refused is explained as refused", "[BambuNetworking]")
+{
+    const std::string refused = Slic3r::GUI::refused_command_description(BAMBU_NETWORK_SIGNED_ERROR);
+    CHECK(refused.find("Bambu Studio") != std::string::npos);
+    CHECK(refused.find("Developer mode") != std::string::npos);
+
+    for (int result : {0, BAMBU_NETWORK_ERR_CANCELED, BAMBU_NETWORK_ERR_PRINT_LP_UPLOAD_FTP_FAILED, BAMBU_NETWORK_ERR_SEND_MSG_FAILED})
+        CHECK(Slic3r::GUI::refused_command_description(result).empty());
 }

@@ -133,7 +133,11 @@ void SendJob::process(Ctl &ctl)
         msg = _u8L("Sending print job through cloud service");
     }
 
-    ctl.call_on_main_thread([this] { prepare(); }).wait();
+    ctl.call_on_main_thread([this] {
+        // The details of an earlier failure must not show up under a new one.
+        m_plater->update_print_error_info(0, "", "");
+        prepare();
+    }).wait();
     ctl.update_status(0, msg);
 
     // In check mode (InputIpAddressDialog / lan-mode send) verify the connection with a dummy
@@ -407,6 +411,10 @@ void SendJob::process(Ctl &ctl)
         }
         else if (result == BAMBU_NETWORK_ERR_CANCELED) {
             msg_text = print_canceled_str;
+        }
+        else if (const std::string refused = refused_command_description(result); !refused.empty()) {
+            msg_text = _u8L("Bambu's network plug-in refused the print job.");
+            ctl.call_on_main_thread([this, result, refused] { m_plater->update_print_error_info(result, refused, ""); }).wait();
         }
         else {
             msg_text = send_print_failed_str;

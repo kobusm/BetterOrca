@@ -41,6 +41,11 @@ public:
     BedType bed_type = BedType::btDefault;
 };
 
+// What to tell the user when Bambu's network plug-in refuses a command because this app is not
+// one it accepts (BAMBU_NETWORK_SIGNED_ERROR), with the ways to print that still work.
+// Empty for every other result.
+std::string refused_command_description(int result);
+
 class PrintJob : public Job
 {
     std::function<void()> m_success_fun{nullptr};

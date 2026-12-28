@@ -67,6 +67,17 @@ static wxString wait_sending_finish         = _L("Print task sending times out."
 //static wxString desc_wait_sending_finish    = _L("The printer timed out while receiving a print job. Please check if the network is functioning properly and send the print again.");
 //static wxString desc_wait_sending_finish    = _L("The printer timed out while receiving a print job. Please check if the network is functioning properly.");
 
+std::string refused_command_description(int result)
+{
+    if (result != BAMBU_NETWORK_SIGNED_ERROR)
+        return {};
+    return _u8L("Bambu Lab's network plug-in does not accept commands from this app. Sending again will not help. You can:\n"
+                "1. Use \"Export plate sliced file\", open the file in Bambu Studio and print it there without slicing again.\n"
+                "2. Turn on LAN mode and Developer mode on the printer. This turns off cloud printing, and Developer mode "
+                "removes the printer's authorization check, so use it only on a network you trust.\n"
+                "3. Copy the exported file to the printer's storage and start it on the printer.");
+}
+
 PrintJob::PrintJob(std::string dev_id)
 : m_plater{wxGetApp().plater()},
     m_dev_id(dev_id),
@@ -173,7 +184,11 @@ void PrintJob::process(Ctl &ctl)
     }
 
     ctl.update_status(0, msg);
-    ctl.call_on_main_thread([this] { prepare(); }).wait();
+    ctl.call_on_main_thread([this] {
+        // The details of an earlier failure must not show up under a new one.
+        m_plater->update_print_error_info(0, "", "");
+        prepare();
+    }).wait();
 
     int result = -1;
     std::string http_body;
@@ -706,6 +721,9 @@ void PrintJob::process(Ctl &ctl)
         } else if (result == BAMBU_NETWORK_ERR_CANCELED) {
             msg_text = print_canceled_str;
             ctl.update_status(0, msg_text);
+        } else if (const std::string refused = refused_command_description(result); !refused.empty()) {
+            msg_text = _u8L("Bambu's network plug-in refused the print job.");
+            ctl.call_on_main_thread([this, result, refused] { m_plater->update_print_error_info(result, refused, ""); }).wait();
         } else {
             msg_text = send_print_failed_str;
         }
