@@ -22,6 +22,18 @@ It does not replace your normal OrcaSlicer. It keeps its own settings in its `da
 
 To remove it, delete the folder.
 
+## Build it for macOS
+
+You need an Apple silicon Mac with Xcode, and [Homebrew](https://brew.sh). Keep the source outside folders that sync, such as Dropbox or iCloud Drive.
+
+```bash
+brew install cmake ninja ccache automake texinfo libtool pkgconf gettext yasm nasm
+./build_release_macos.sh -x -j 3
+./scripts/package_macos_app.sh
+```
+
+This makes `build/arm64/BetterOrca_Mac_arm64.dmg`. The app is called BetterOrca and keeps its settings in `~/Library/Application Support/BetterOrca`, apart from a normal OrcaSlicer. It does not update itself.
+
 ## Use fine layers
 
 **On the whole part:** set **Quality > Fine layers > Fine layer height** to `0.05`.
