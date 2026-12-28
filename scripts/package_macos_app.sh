@@ -5,6 +5,10 @@
 #   CODESIGN_IDENTITY   certificate to sign with; default "-", an ad-hoc signature,
 #                       which is enough on the Mac that built it. Another Mac asks for
 #                       confirmation unless the app is signed and notarized.
+#   NOTARY_KEY, NOTARY_KEY_ID, NOTARY_ISSUER
+#                       App Store Connect API key file, its ID and its issuer. When set, the
+#                       DMG is sent to Apple for notarization and the ticket is stapled to it.
+#                       Needs a "Developer ID Application" certificate in CODESIGN_IDENTITY.
 set -euo pipefail
 
 arch="${1:-$(uname -m)}"
@@ -16,6 +20,10 @@ out="$root/build/$arch/$name"
 app="$out/$name.app"
 dmg="$root/build/$arch/${name}_Mac_$arch.dmg"
 
+if [[ -n ${NOTARY_KEY:-} && $identity == - ]]; then
+    echo "notarization needs CODESIGN_IDENTITY" >&2
+    exit 1
+fi
 [[ -d $built ]] || { echo "not built: $built (run build_release_macos.sh first)" >&2; exit 1; }
 # create_dmg needs a retry helper; the one in retry.sh waits 5 minutes, meant for CI.
 retry() { "$@" || { sleep 5; "$@"; }; }
@@ -61,6 +69,15 @@ id=$(plist_value CFBundleIdentifier)
 
 ln -s /Applications "$out/Applications"
 create_dmg "$name" "$out" "$dmg"
+if [[ $identity != - ]]; then
+    codesign --force --timestamp --sign "$identity" "$dmg"
+fi
 hdiutil verify -quiet "$dmg"
+if [[ -n ${NOTARY_KEY:-} ]]; then
+    # notarytool exits with 0 for a rejected upload too; stapling then fails, as there is no ticket.
+    xcrun notarytool submit "$dmg" --key "$NOTARY_KEY" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER" --wait
+    xcrun stapler staple "$dmg"
+    spctl --assess --type open --context context:primary-signature "$dmg"
+fi
 echo "App: $app"
 echo "DMG: $dmg"
