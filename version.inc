@@ -4,6 +4,16 @@
 set(SLIC3R_APP_NAME "OrcaSlicer")
 set(SLIC3R_APP_KEY "OrcaSlicer")
 
+# The name this build's own data is kept under: the settings folder and the stored login.
+# On macOS the fork is a separate app from an installed OrcaSlicer, so neither may be shared.
+# SLIC3R_APP_KEY stays as it is, since project files and translations are identified by it.
+if(APPLE)
+set(SLIC3R_USER_DATA_NAME "BetterOrca")
+set(ORCA_MACOS_BUNDLE_IDENTIFIER "local.betterorca.BetterOrca")
+else()
+set(SLIC3R_USER_DATA_NAME "${SLIC3R_APP_KEY}")
+endif()
+
 if(NOT DEFINED BBL_INTERNAL_TESTING)
 set(BBL_INTERNAL_TESTING "0")
 endif()
