@@ -1,48 +1,53 @@
-# OrcaSlicer with fine layers (preview)
+# BetterOrca: OrcaSlicer with fine layers for macOS
+
+BetterOrca is a Mac version of [OrcaSlicer with fine layers](https://github.com/I-changed-a-thing/OrcaSlicer), an experimental fork of [OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer).
+
+**Version 1.0**, based on OrcaSlicer 2.6.0-dev.
 
 Fine layers print only the outside of a part in thin layers, for example 0.05 mm. The inside keeps thick, fast layers. Slopes, curves and small text look much smoother, without the print time of a fully fine print.
 
-## [⬇ Download for Windows](https://github.com/I-changed-a-thing/OrcaSlicer/releases/latest)
-
 ![The same grip printed with normal layers and with fine layers](docs/fine-layers-preview/grip.jpg)
 
-> **This is an unofficial test version.** It is made by me, not by the OrcaSlicer team. Please don't report its problems to them. The official OrcaSlicer is at [orcaslicer.com](https://www.orcaslicer.com/). My goal is to get fine layers into the official version.
+> **This is an unofficial test version.** It is not made or supported by the OrcaSlicer team or by the author of fine layers. Please don't report its problems to them. The official OrcaSlicer is at [orcaslicer.com](https://www.orcaslicer.com/).
 
-## Install
+## What is different from the original fork
 
-You need 64-bit Windows 10 or 11.
+- It builds as a separate Mac app called BetterOrca, with its own settings and login, so it can sit next to a normal OrcaSlicer.
+- A script signs the app and packs it in a DMG.
+- When Bambu's network plug-in refuses a print job, the app explains why and what you can do instead.
 
-1. Open the [download page](https://github.com/I-changed-a-thing/OrcaSlicer/releases/latest) and download the file `OrcaSlicer-fine-layers-Windows-x64.zip`.
-2. Right-click the zip file and choose **Extract All**.
-3. Open the new folder and start `orca-slicer.exe`.
+Fine layers themselves are unchanged. For Windows, use the [original fork](https://github.com/I-changed-a-thing/OrcaSlicer).
 
-Windows may show a blue warning, because this version is not signed. If you downloaded it from this page, click **More info**, then **Run anyway**.
+## Build and install
 
-It does not replace your normal OrcaSlicer. It keeps its own settings in its `data_dir` folder, so you set up your printer once more. To use your own presets, export them in your normal OrcaSlicer with **File > Export > Export Preset Bundle**, then load them here with **File > Import > Import Configs**.
-
-To remove it, delete the folder.
-
-## Build it for macOS
-
-You need an Apple silicon Mac with Xcode, and [Homebrew](https://brew.sh). Keep the source outside folders that sync, such as Dropbox or iCloud Drive.
+There is no download yet, so you build the app yourself. You need an Apple silicon Mac with Xcode and [Homebrew](https://brew.sh), and about 10 GB of free space. Intel Macs are untested. Keep the source outside folders that sync, such as Dropbox or iCloud Drive.
 
 ```bash
+git clone https://github.com/kobusm/BetterOrca.git
+cd BetterOrca
 brew install cmake ninja ccache automake texinfo libtool pkgconf gettext yasm nasm
 ./build_release_macos.sh -x -j 3
 ./scripts/package_macos_app.sh
+open build/arm64/BetterOrca_Mac_arm64.dmg
 ```
 
-This makes `build/arm64/BetterOrca_Mac_arm64.dmg`. The app is called BetterOrca and keeps its settings in `~/Library/Application Support/BetterOrca`, apart from a normal OrcaSlicer. It does not update itself.
+Then drag BetterOrca to Applications.
+
+The app is not notarized by Apple, so a Mac other than the one that built it will show a security warning. It does not update itself: pull the latest source and build again.
+
+BetterOrca keeps its settings in `~/Library/Application Support/BetterOrca`. To use your own presets, export them in your normal OrcaSlicer with **File > Export > Export Preset Bundle**, then load them here with **File > Import > Import Configs**.
+
+To remove it, delete the app and that folder.
 
 ## Use fine layers
 
-**On the whole part:** set **Quality > Fine layers > Fine layer height** to `0.05`.
+**On the whole part:** switch the Process panel to Advanced, then set **Quality > Fine layers > Fine layer height** to `0.05`.
 
 **Only where you want them:**
 
 1. Select your model and open the **Fine layers** tool in the toolbar above it.
 2. Paint the areas, or choose **Walls with visible layer steps** and click **Apply suggestion**.
-3. Turn off **Overhangs**. In my test, overhangs looked better with normal layers.
+3. Turn off **Overhangs**. In the original author's test, overhangs looked better with normal layers.
 4. Slice. Fine layers have their own colour in the preview.
 
 ![The fine layers tool with its heat map](docs/fine-layers-preview/tool.png)
@@ -56,13 +61,21 @@ This makes `build/arm64/BetterOrca_Mac_arm64.dmg`. The app is called BetterOrca 
 ## Before you print
 
 - This is experimental. Start with a small print and look at the preview first.
-- I have only printed PLA on an Elegoo Neptune 4 with a 0.4 mm nozzle.
+- The original author has only printed PLA on an Elegoo Neptune 4 with a 0.4 mm nozzle.
 - If the fine areas look thin or have gaps, raise **Fine layer flow ratio** a little.
 
 ![Small text: fine layers on the left, normal layers on the right](docs/fine-layers-preview/small-text.jpg)
 
+## Bambu Lab printers
+
+Bambu's network plug-in can refuse print jobs from this app with error `-26`. This also happens with the official OrcaSlicer. You can still print in one of these ways:
+
+- Use **Export plate sliced file**, open the file in Bambu Studio and print it there without slicing again.
+- Turn on LAN mode and Developer mode on the printer. This turns off cloud printing, and Developer mode removes the printer's authorization check, so use it only on a network you trust.
+- Copy the exported file to the printer's storage and start it on the printer.
+
 ## Source and license
 
-This is [OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer) with fine layers added. All credit for OrcaSlicer goes to its team and contributors, and to Bambu Studio, PrusaSlicer and Slic3r, which it is based on. It is licensed under the [GNU AGPL v3](LICENSE.txt), like OrcaSlicer.
+Fine layers were made by [I-changed-a-thing](https://github.com/I-changed-a-thing/OrcaSlicer), who also took the pictures on this page. How they work is described in [docs/HLSD/fine-layers.md](docs/HLSD/fine-layers.md).
 
-GitHub builds the download from the code on this page. How fine layers work is described in [docs/HLSD/fine-layers.md](docs/HLSD/fine-layers.md).
+All credit for OrcaSlicer goes to its team and contributors, and to Bambu Studio, PrusaSlicer and Slic3r, which it is based on. BetterOrca is licensed under the [GNU AGPL v3](LICENSE.txt), like OrcaSlicer.
