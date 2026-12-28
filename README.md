@@ -23,8 +23,7 @@ Fine layers themselves are unchanged. For Windows, use the [original fork](https
 You need an Apple silicon Mac with macOS 12 or later.
 
 1. Download the DMG from the [latest release](https://github.com/kobusm/BetterOrca/releases/latest) and open it.
-2. Drag BetterOrca to Applications, then open it.
-3. macOS blocks it the first time, because it is not notarized by Apple. If you trust it, go to **System Settings > Privacy & Security**, scroll down and click **Open Anyway**.
+2. Drag BetterOrca to Applications, then open it. The download is signed and notarized by Apple.
 
 Help and the privacy notice are at [cingo-apps.pages.dev/betterorca](https://cingo-apps.pages.dev/betterorca/).
 
