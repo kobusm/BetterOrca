@@ -9,7 +9,7 @@ set(SLIC3R_APP_KEY "OrcaSlicer")
 # SLIC3R_APP_KEY stays as it is, since project files and translations are identified by it.
 if(APPLE)
 set(SLIC3R_USER_DATA_NAME "BetterOrca")
-set(ORCA_MACOS_BUNDLE_IDENTIFIER "local.betterorca.BetterOrca")
+set(ORCA_MACOS_BUNDLE_IDENTIFIER "com.marneweck.BetterOrca")
 else()
 set(SLIC3R_USER_DATA_NAME "${SLIC3R_APP_KEY}")
 endif()
