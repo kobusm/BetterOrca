@@ -18,9 +18,19 @@ Fine layers print only the outside of a part in thin layers, for example 0.05 mm
 
 Fine layers themselves are unchanged. For Windows, use the [original fork](https://github.com/I-changed-a-thing/OrcaSlicer).
 
-## Build and install
+## Install
 
-There is no download yet, so you build the app yourself. You need an Apple silicon Mac with Xcode and [Homebrew](https://brew.sh), and about 10 GB of free space. Intel Macs are untested. Keep the source outside folders that sync, such as Dropbox or iCloud Drive.
+You need an Apple silicon Mac with macOS 12 or later.
+
+1. Download the DMG from the [latest release](https://github.com/kobusm/BetterOrca/releases/latest) and open it.
+2. Drag BetterOrca to Applications, then open it.
+3. macOS blocks it the first time, because it is not notarized by Apple. If you trust it, go to **System Settings > Privacy & Security**, scroll down and click **Open Anyway**.
+
+Help and the privacy notice are at [cingo-apps.pages.dev/betterorca](https://cingo-apps.pages.dev/betterorca/).
+
+## Build it yourself
+
+You need an Apple silicon Mac with Xcode and [Homebrew](https://brew.sh), and about 10 GB of free space. Intel Macs are untested. Keep the source outside folders that sync, such as Dropbox or iCloud Drive.
 
 ```bash
 git clone https://github.com/kobusm/BetterOrca.git
@@ -33,7 +43,7 @@ open build/arm64/BetterOrca_Mac_arm64.dmg
 
 Then drag BetterOrca to Applications.
 
-The app is not notarized by Apple, so a Mac other than the one that built it will show a security warning. It does not update itself: pull the latest source and build again.
+BetterOrca does not update itself.
 
 BetterOrca keeps its settings in `~/Library/Application Support/BetterOrca`. To use your own presets, export them in your normal OrcaSlicer with **File > Export > Export Preset Bundle**, then load them here with **File > Import > Import Configs**.
 
