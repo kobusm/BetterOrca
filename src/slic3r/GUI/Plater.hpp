@@ -204,6 +204,9 @@ public:
     void create_printer_preset();
     void init_filament_combo(PlaterPresetComboBox **combo, const int filament_idx);
     void remove_unused_filament_combos(const size_t current_extruder_count);
+    void layout_filament_combos(size_t count);
+    void layout_filament_combos();
+    void update_filament_arrangement();
     void update_all_preset_comboboxes(bool update_filament_combos = true);
     //void update_partplate(PartPlateList& list);
     void update_presets(Slic3r::Preset::Type preset_type);

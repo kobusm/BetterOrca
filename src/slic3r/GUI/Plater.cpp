@@ -1,4 +1,5 @@
 #include "Plater.hpp"
+#include "FilamentLayout.hpp"
 #include "LazyPage.hpp"
 #include "../Utils/NetworkAgent.hpp"
 #include "IPrinterAgent.hpp"
@@ -946,7 +947,9 @@ struct Sidebar::priv
     PlaterPresetComboBox *combo_print = nullptr;
     std::vector<PlaterPresetComboBox*> combos_filament;
     int editing_filament = -1;
-    wxBoxSizer *sizer_filaments = nullptr;
+    wxBoxSizer *sizer_filaments = nullptr;      // the rows, filled by Sidebar::layout_filament_combos()
+    std::vector<wxBoxSizer*> filament_items;    // colour, selector and button of each filament, in filament order
+    bool ams_lite_layout = false;               // filaments are arranged like the spools of an AMS lite
 
     //BBS Sidebar widgets
     wxPanel* m_panel_print_title;
@@ -3517,9 +3520,7 @@ Sidebar::Sidebar(Plater *parent)
 
     // Orca: Sidebar - Filament content UI: setup filament selection combos panel layout
     // Creates a two-column grid layout for filament selection dropdowns within the scrollable panel
-    p->sizer_filaments = new wxBoxSizer(wxHORIZONTAL);
-    p->sizer_filaments->Add(new wxBoxSizer(wxVERTICAL), 1, wxEXPAND);
-    p->sizer_filaments->Add(new wxBoxSizer(wxVERTICAL), 1, wxEXPAND);
+    p->sizer_filaments = new wxBoxSizer(wxVERTICAL);
 
     p->combos_filament.push_back(nullptr);
 
@@ -3823,8 +3824,7 @@ void Sidebar::init_filament_combo(PlaterPresetComboBox **combo, const int filame
     // BBS:  filament double columns
 
     // int em = wxGetApp().em_unit();
-    if ((filament_idx % 2) == 0) // Dont add right column item. this one create equal spacing on left, right & middle
-        combo_and_btn_sizer->AddSpacer(FromDIP((filament_idx % 2) == 0 ? 12 : 3)); // Content Margin
+    combo_and_btn_sizer->AddSpacer(0); // Content Margin, set for the column by layout_filament_combos()
 
     (*combo)->clr_picker->SetLabel(wxString::Format("%d", filament_idx + 1));
     combo_and_btn_sizer->Add((*combo)->clr_picker, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(SidebarProps::ElementSpacing()) - FromDIP(2)); // ElementSpacing - 2 (from combo box))
@@ -3884,14 +3884,75 @@ void Sidebar::init_filament_combo(PlaterPresetComboBox **combo, const int filame
     combo_and_btn_sizer->AddSpacer(FromDIP(SidebarProps::ContentMargin()));
 
     // BBS:  filament double columns
-    auto side = filament_idx % 2;
-    auto /***/sizer_filaments = this->p->sizer_filaments->GetItem(side)->GetSizer();
-    if (side == 1 && filament_idx > 1) sizer_filaments->Remove(filament_idx / 2);
-    sizer_filaments->Add(combo_and_btn_sizer, 1, wxEXPAND);
-    if (side == 0 && filament_idx > 0) {
-        sizer_filaments = this->p->sizer_filaments->GetItem(1)->GetSizer();
-        sizer_filaments->AddStretchSpacer(1);
+    p->filament_items.push_back(combo_and_btn_sizer);
+    layout_filament_combos();
+}
+
+// Fills the rows of the filament list. The first `count` filaments are shown; the item of any other is deleted.
+void Sidebar::layout_filament_combos(size_t count)
+{
+    // Take the items out before the rows that hold them are deleted.
+    for (wxSizerItem* row : p->sizer_filaments->GetChildren())
+        for (wxBoxSizer* item : p->filament_items)
+            row->GetSizer()->Detach(item);
+    p->sizer_filaments->Clear();
+
+    while (p->filament_items.size() > count) {
+        delete p->filament_items.back(); // leaves its windows to the caller
+        p->filament_items.pop_back();
     }
+
+    for (const FilamentRow& row : filament_rows(p->filament_items.size(), p->ams_lite_layout)) {
+        auto* row_sizer = new wxBoxSizer(wxHORIZONTAL);
+        auto  add_item  = [this, row_sizer](int idx, int proportion, int margin) {
+            wxBoxSizer* item = p->filament_items[idx];
+            item->GetItem(size_t(0))->AssignSpacer(margin, 0);
+            row_sizer->Add(item, proportion, wxEXPAND);
+        };
+        // The margin on the left column only creates equal spacing on left, right & middle
+        if (row.centered) {
+            row_sizer->AddStretchSpacer(1);
+            add_item(row.left, 2, FromDIP(SidebarProps::ContentMargin()));
+            row_sizer->AddStretchSpacer(1);
+        } else {
+            add_item(row.left, 1, FromDIP(12));
+            if (row.right != FilamentRow::EMPTY)
+                add_item(row.right, 1, 0);
+            else if (p->filament_items.size() > 1)
+                row_sizer->AddStretchSpacer(1);
+        }
+        p->sizer_filaments->Add(row_sizer, 0, wxEXPAND);
+    }
+}
+
+void Sidebar::layout_filament_combos()
+{
+    layout_filament_combos(p->filament_items.size());
+}
+
+// Arranges the filaments like the spools of the printer's AMS lite, if it has one.
+void Sidebar::update_filament_arrangement()
+{
+    PresetBundle&     preset_bundle = *wxGetApp().preset_bundle;
+    const std::string printer_type  = preset_bundle.printers.get_edited_preset().get_printer_type(&preset_bundle);
+    bool              ams_lite      = printer_type == "N1" || printer_type == "N2S"; // A1 mini and A1
+
+    // The connected printer knows better: it may have another AMS.
+    DeviceManager* devices = wxGetApp().getDeviceManager();
+    MachineObject* obj     = devices ? devices->get_selected_machine() : nullptr;
+    if (obj && obj->get_show_printer_type() == printer_type) {
+        const auto& ams_list = obj->GetFilaSystem()->GetAmsList();
+        if (!ams_list.empty())
+            ams_lite = ams_list.begin()->second->GetAmsType() == DevAmsType::AMS_LITE;
+    }
+
+    if (ams_lite == p->ams_lite_layout)
+        return;
+    p->ams_lite_layout = ams_lite;
+    layout_filament_combos();
+    p->m_panel_filament_content->Layout();
+    update_filaments_area_height();
+    m_scrolled_sizer->Layout();
 }
 
 void Sidebar::remove_unused_filament_combos(const size_t current_extruder_count)
@@ -3900,23 +3961,9 @@ void Sidebar::remove_unused_filament_combos(const size_t current_extruder_count)
         return;
     while (p->combos_filament.size() > current_extruder_count) {
         const int last = p->combos_filament.size() - 1;
-        auto sizer_filaments = this->p->sizer_filaments->GetItem(last % 2)->GetSizer();
-        sizer_filaments->Remove(last / 2);
+        layout_filament_combos(last);
         (*p->combos_filament[last]).Destroy();
         p->combos_filament.pop_back();
-    }
-    // BBS:  filament double columns
-    auto sizer_filaments0 = this->p->sizer_filaments->GetItem((size_t)0)->GetSizer();
-    auto sizer_filaments1 = this->p->sizer_filaments->GetItem(1)->GetSizer();
-    if (current_extruder_count < 2) {
-        sizer_filaments1->Clear();
-    } else {
-        size_t c0 = sizer_filaments0->GetChildren().GetCount();
-        size_t c1 = sizer_filaments1->GetChildren().GetCount();
-        if (c0 < c1)
-            sizer_filaments1->Remove(c1 - 1);
-        else if (c0 > c1)
-            sizer_filaments1->AddStretchSpacer(1);
     }
 }
 
@@ -4037,6 +4084,7 @@ void Sidebar::update_all_preset_comboboxes(bool update_filament_combos)
         for (PlaterPresetComboBox* cb : p->combos_filament)
             cb->update();
     }
+    update_filament_arrangement();
 
     if (p->combo_printer) {
         p->combo_printer->update();
@@ -4403,9 +4451,7 @@ void Sidebar::recalc_filament_scroll_sizes()
         return;
 
     // Same preferred-row budget the physical list uses, so both lists cap consistently.
-    auto left_sizer  = p->sizer_filaments->GetItem((size_t) 0)->GetSizer();
-    auto combo_sizer = left_sizer->GetItem((size_t) 0)->GetSizer();
-    const int row_h  = combo_sizer ? combo_sizer->GetSize().GetHeight() : 0;
+    const int row_h = p->filament_items.empty() ? 0 : p->filament_items.front()->GetSize().GetHeight();
     int preferred_rows = std::ceil(0.5 * std::stoi(wxGetApp().app_config->get("filaments_area_preferred_count")));
     const int max_h = (row_h > 0) ? preferred_rows * row_h : -1;
 
@@ -5565,8 +5611,7 @@ void Sidebar::update_filaments_area_height()
 // ORCA
 {
     // ORCA use a height with user preference
-    auto left_sizer          = p->sizer_filaments->GetItem((size_t) 0)->GetSizer();
-    auto combo_sizer         = left_sizer->GetItem((size_t) 0)->GetSizer();
+    auto combo_sizer         = p->filament_items.front();
     int  preferred_rows      = std::ceil(0.5 * std::stoi(wxGetApp().app_config->get("filaments_area_preferred_count")));
     auto height_with_borders = combo_sizer->GetSize().GetHeight(); // gets height from sizer instead static numbers
     p->m_panel_filament_content->SetMaxSize(wxSize{-1, preferred_rows * height_with_borders});
@@ -5899,9 +5944,8 @@ void Sidebar::on_filaments_delete(size_t filament_id)
 
         // delete UI item
         {
-            const int last            = p->combos_filament.size() - 1;
-            auto      sizer_filaments = this->p->sizer_filaments->GetItem(last % 2)->GetSizer();
-            sizer_filaments->Remove(last / 2);
+            const int last = p->combos_filament.size() - 1;
+            layout_filament_combos(last);
 
             // The last selector goes and the presets move up, so their sync badges and the slots they
             // were synced from move with them.
@@ -5914,20 +5958,6 @@ void Sidebar::on_filaments_delete(size_t filament_id)
             PlaterPresetComboBox* to_delete_combox = p->combos_filament[filament_id];
             (*p->combos_filament[last]).Destroy();
             p->combos_filament.pop_back();
-
-            // BBS:  filament double columns
-            auto sizer_filaments0 = this->p->sizer_filaments->GetItem((size_t) 0)->GetSizer();
-            auto sizer_filaments1 = this->p->sizer_filaments->GetItem(1)->GetSizer();
-            if (p->combos_filament.size() < 2) {
-                sizer_filaments1->Clear();
-            } else {
-                size_t c0 = sizer_filaments0->GetChildren().GetCount();
-                size_t c1 = sizer_filaments1->GetChildren().GetCount();
-                if (c0 < c1)
-                    sizer_filaments1->Remove(c1 - 1);
-                else if (c0 > c1)
-                    sizer_filaments1->AddStretchSpacer(1);
-            }
         }
 
         show_SEMM_buttons(); // ORCA
@@ -6488,6 +6518,7 @@ void Sidebar::update_filament_levels()
 void Sidebar::load_ams_list(MachineObject* obj)
 {
     std::map<int, DynamicPrintConfig> filament_ams_list;
+    update_filament_arrangement();
 
     // build_filament_ams_list handles both subscription-based and non-subscription-based agents:
     // - For non-subscription agents, it calls fetch_filament_info() first to populate DevFilaSystem
