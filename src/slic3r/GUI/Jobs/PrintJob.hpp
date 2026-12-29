@@ -46,6 +46,10 @@ public:
 // Empty for every other result.
 std::string refused_command_description(int result);
 
+// What to tell the user when the printer itself refuses to start a print job it was sent and
+// its error list does not say why.
+std::string refused_print_description();
+
 class PrintJob : public Job
 {
     std::function<void()> m_success_fun{nullptr};

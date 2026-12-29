@@ -370,18 +370,18 @@ wxString DeviceErrorDialog::parse_error_level(int error_code)
 }
 
 static const std::unordered_set<std::string> s_jump_liveview_error_codes = { "0300-8003", "0300-8002", "0300-800A"};
-wxString DeviceErrorDialog::show_error_code(int error_code)
+wxString DeviceErrorDialog::show_error_code(int error_code, const wxString& fallback_text)
 {
     if (m_error_code == error_code) { return wxEmptyString;}
     m_error_code = error_code;
-    if (wxGetApp().get_hms_query()->is_internal_error(m_obj, error_code)) { return wxEmptyString;}
+    if (fallback_text.empty() && wxGetApp().get_hms_query()->is_internal_error(m_obj, error_code)) { return wxEmptyString;}
 
     /* error code str*/
     std::string error_str = m_obj->get_error_code_str(error_code);
 
     /* error code message*/
     wxString error_msg = wxGetApp().get_hms_query()->query_print_error_msg(m_obj, error_code);
-    if (error_msg.IsEmpty()) { error_msg = _L("Unknown error.");}
+    if (error_msg.IsEmpty()) { error_msg = fallback_text.empty() ? _L("Unknown error.") : fallback_text;}
 
     /* parse error level */
     wxString error_level = parse_error_level(error_code);

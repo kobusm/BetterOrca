@@ -10,6 +10,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include "slic3r/Utils/bambu_networking.hpp"
 #include "slic3r/GUI/Jobs/PrintJob.hpp"
+#include "slic3r/GUI/DeviceCore/DevUtil.h"
 
 #include "plugin_test_utils.hpp"
 
@@ -253,8 +254,29 @@ TEST_CASE("Only a command the Bambu plug-in refused is explained as refused", "[
 {
     const std::string refused = Slic3r::GUI::refused_command_description(BAMBU_NETWORK_SIGNED_ERROR);
     CHECK(refused.find("Bambu Studio") != std::string::npos);
+    // Printing over LAN needs both the printer's Developer mode and the legacy plug-in.
     CHECK(refused.find("Developer mode") != std::string::npos);
+    CHECK(refused.find("legacy network plug-in") != std::string::npos);
 
     for (int result : {0, BAMBU_NETWORK_ERR_CANCELED, BAMBU_NETWORK_ERR_PRINT_LP_UPLOAD_FTP_FAILED, BAMBU_NETWORK_ERR_SEND_MSG_FAILED})
         CHECK(Slic3r::GUI::refused_command_description(result).empty());
+}
+
+TEST_CASE("A printer's reply to a print job is recognised from every plug-in's numbering", "[BambuNetworking]")
+{
+    // The app's own numbers, which newer plug-ins use for the job.
+    CHECK(DevUtil::is_print_job_reply("project_file", 20000));
+    CHECK(DevUtil::is_print_job_reply("project_file", 29999));
+    // The legacy plug-in numbers its jobs itself; an A1 refused 50000 with 0502-4007.
+    CHECK(DevUtil::is_print_job_reply("project_file", 50000));
+    CHECK(DevUtil::is_print_job_reply("project_file", 50001));
+
+    // Cloud jobs and numbers outside both ranges belong to others.
+    for (int seq : {0, 19999, 30000, 49999, 60000})
+        CHECK_FALSE(DevUtil::is_print_job_reply("project_file", seq));
+    // Other commands are not print jobs, whatever their number.
+    CHECK_FALSE(DevUtil::is_print_job_reply("push_status", 50000));
+    CHECK_FALSE(DevUtil::is_print_job_reply("pause", 20000));
+
+    CHECK_FALSE(Slic3r::GUI::refused_print_description().empty());
 }

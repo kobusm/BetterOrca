@@ -80,7 +80,7 @@ To remove it, delete the app and that folder.
 Bambu's network plug-in can refuse print jobs from this app with error `-26`. This also happens with the official OrcaSlicer. You can still print in one of these ways:
 
 - Use **Export plate sliced file**, open the file in Bambu Studio and print it there without slicing again.
-- Turn on LAN mode and Developer mode on the printer. This turns off cloud printing, and Developer mode removes the printer's authorization check, so use it only on a network you trust.
+- Print over LAN. This needs all three: **LAN Only mode** on the printer, the separate **Developer mode** below it, and the network plug-in version marked **(legacy)** in **Preferences > Online**. If the printer still refuses the print, turn Developer mode off and on again. LAN Only mode turns off cloud printing, and Developer mode removes the printer's authorization check, so use it only on a network you trust.
 - Copy the exported file to the printer's storage and start it on the printer.
 
 ## Source and license

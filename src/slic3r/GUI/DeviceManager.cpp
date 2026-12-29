@@ -3481,14 +3481,18 @@ int MachineObject::parse_json(std::string tunnel, std::string payload, bool key_
 
                 if (!key_field_only)
                 {
-                    if (is_studio_cmd(sequence_id) && jj.contains("command") && jj.contains("err_code"))
+                    const bool print_job_reply = DevUtil::is_print_job_reply(jj["command"].get<std::string>(), sequence_id);
+                    if ((is_studio_cmd(sequence_id) || print_job_reply) && jj.contains("err_code"))
                     {
                         if (jj["err_code"].is_number())
                         {
                             /* proceed action*/
                             json action_json = jj.contains("err_index") ? jj : json();
 
-                            add_command_error_code_dlg(jj["err_code"].get<int>(), action_json);
+                            // A refused print must never pass silently, even when the printer's error list
+                            // has no text for the code, which otherwise hides the error.
+                            add_command_error_code_dlg(jj["err_code"].get<int>(), action_json,
+                                                       print_job_reply ? GUI::refused_print_description() : std::string());
                         }
                     }
                 }
@@ -6247,11 +6251,11 @@ std::string MachineObject::get_error_code_str(int error_code)
     return print_error_str;
 }
 
-void MachineObject::add_command_error_code_dlg(int command_err, json action_json)
+void MachineObject::add_command_error_code_dlg(int command_err, json action_json, const std::string& fallback_text)
 {
-    if (command_err > 0 && !Slic3r::GUI::wxGetApp().get_hms_query()->is_internal_error(this, command_err))
+    if (command_err > 0 && (!fallback_text.empty() || !Slic3r::GUI::wxGetApp().get_hms_query()->is_internal_error(this, command_err)))
     {
-        GUI::wxGetApp().CallAfter([this, command_err, action_json, token = std::weak_ptr<int>(m_token)]
+        GUI::wxGetApp().CallAfter([this, command_err, action_json, fallback_text, token = std::weak_ptr<int>(m_token)]
         {
             if (token.expired()) { return;}
             GUI::DeviceErrorDialog* device_error_dialog = new GUI::DeviceErrorDialog(this, (wxWindow*)GUI::wxGetApp().mainframe);
@@ -6262,7 +6266,7 @@ void MachineObject::add_command_error_code_dlg(int command_err, json action_json
                 });
 
             if(!action_json.is_null()) device_error_dialog->set_action_json(action_json);
-            device_error_dialog->show_error_code(command_err);
+            device_error_dialog->show_error_code(command_err, wxString::FromUTF8(fallback_text));
             m_command_error_code_dlgs.insert(device_error_dialog);
         });
     };

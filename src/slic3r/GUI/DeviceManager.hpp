@@ -481,7 +481,8 @@ public:
     std::string get_print_error_str() const { return MachineObject::get_error_code_str(this->print_error); }
 
     std::unordered_set<GUI::DeviceErrorDialog*> m_command_error_code_dlgs;
-    void  add_command_error_code_dlg(int command_err, nlohmann::json action_json=nlohmann::json{});
+    // `fallback_text` is shown when the printer's error list has no text for the code; without it such an error is hidden.
+    void  add_command_error_code_dlg(int command_err, nlohmann::json action_json=nlohmann::json{}, const std::string& fallback_text = {});
 
     int     curr_layer = 0;
     int     total_layers = 0;

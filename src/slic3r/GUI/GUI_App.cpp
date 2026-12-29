@@ -6917,7 +6917,8 @@ bool GUI_App::process_network_msg(std::string dev_id, std::string msg)
                                "1. Turn on LAN mode\n"
                                "2. Enable Developer mode\n\n"
                                "Developer mode allows the printer to work exclusively through local network access, "
-                               "enabling full functionality with OrcaSlicer."),
+                               "enabling full functionality with OrcaSlicer.") + "\n\n" +
+                            _L("Then choose the legacy network plug-in in Preferences > Online."),
                             _L("Network Plug-in Restriction"), wxAPPLY | wxOK);
                 m_show_error_msgdlg = true;
                 msg_dlg.ShowModal();

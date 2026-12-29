@@ -73,9 +73,19 @@ std::string refused_command_description(int result)
         return {};
     return _u8L("Bambu Lab's network plug-in does not accept commands from this app. Sending again will not help. You can:\n"
                 "1. Use \"Export plate sliced file\", open the file in Bambu Studio and print it there without slicing again.\n"
-                "2. Turn on LAN mode and Developer mode on the printer. This turns off cloud printing, and Developer mode "
+                "2. Print over LAN. Turn on LAN Only mode on the printer, then the separate Developer mode, and choose the "
+                "legacy network plug-in in Preferences > Online. This turns off cloud printing, and Developer mode "
                 "removes the printer's authorization check, so use it only on a network you trust.\n"
                 "3. Copy the exported file to the printer's storage and start it on the printer.");
+}
+
+std::string refused_print_description()
+{
+    return _u8L("The printer refused to start this print. Check that:\n"
+                "1. The printer is idle and is not loading or unloading filament.\n"
+                "2. If you use the legacy network plug-in, LAN Only mode and the separate Developer mode are both on. "
+                "If they already are, turn Developer mode off and on again.\n"
+                "Then send the print again.");
 }
 
 PrintJob::PrintJob(std::string dev_id)

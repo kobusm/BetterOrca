@@ -24,6 +24,9 @@
 #define STUDIO_START_SEQ_ID    20000
 #define STUDIO_END_SEQ_ID      30000
 #define CLOUD_SEQ_ID     0
+/* Bambu's legacy network plug-in (01.10.01) numbers the print jobs it starts itself, from 50000 */
+#define LEGACY_PLUGIN_START_SEQ_ID    50000
+#define LEGACY_PLUGIN_END_SEQ_ID      60000
 
 namespace Slic3r
 {
@@ -50,6 +53,13 @@ public:
     // sequence id check
     static bool is_studio_cmd(int seq) { return seq >= STUDIO_START_SEQ_ID && seq < STUDIO_END_SEQ_ID;};
     static bool is_cloud_cmd(int seq) { return seq == CLOUD_SEQ_ID;};
+
+    // Whether a printer's reply to `command`, numbered `seq`, answers a print job this app sent.
+    static bool is_print_job_reply(const std::string& command, int seq)
+    {
+        return command == "project_file" &&
+               (is_studio_cmd(seq) || (seq >= LEGACY_PLUGIN_START_SEQ_ID && seq < LEGACY_PLUGIN_END_SEQ_ID));
+    }
 };
 
 

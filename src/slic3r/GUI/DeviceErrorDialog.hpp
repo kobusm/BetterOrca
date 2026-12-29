@@ -93,7 +93,8 @@ public:
     ~DeviceErrorDialog();
 
 public:
-    wxString show_error_code(int error_code);
+    // `fallback_text` is shown when the printer's error list has no text for the code; without it such an error is hidden.
+    wxString show_error_code(int error_code, const wxString& fallback_text = wxEmptyString);
     void     set_action_json(const nlohmann::json &action_json) { m_action_json = action_json; }
 
 protected:
