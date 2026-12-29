@@ -70,6 +70,47 @@ constexpr const char* CONFIG_ORCA_UPDATER_URL = "orca_updater_url";
 
 static const std::string MODELS_STR = "models";
 
+// Details of LAN printers for the connect dialogs, by serial number. Each value is the JSON text of the
+// record, since versions that don't know this section only read sections of plain strings.
+static const std::string REMEMBERED_LAN_PRINTERS_SECTION = "remembered_lan_printers";
+static const std::string LAST_LAN_PRINTER_KEY            = "last_lan_printer";
+
+static json local_machine_to_json(const BBLocalMachine& machine)
+{
+    json j;
+    j["dev_name"]     = machine.dev_name;
+    j["dev_ip"]       = machine.dev_ip;
+    j["printer_type"] = machine.printer_type;
+    if (!machine.model_code.empty())
+        j["model_code"] = machine.model_code;
+    j["printer_agent_id"] = machine.printer_agent_id;
+    j["access_code"]      = machine.access_code;
+    if (!machine.ca_file.empty())
+        j["ca_file"] = machine.ca_file;
+    if (!machine.vpn_ip.empty())
+        j["vpn_ip"] = machine.vpn_ip;
+    return j;
+}
+
+static BBLocalMachine local_machine_from_json(const std::string& dev_id, const json& j)
+{
+    BBLocalMachine machine;
+    machine.dev_id  = dev_id;
+    const auto read = [&j](const char* key, std::string& value) {
+        if (j.contains(key))
+            value = j[key].get<std::string>();
+    };
+    read("dev_name", machine.dev_name);
+    read("dev_ip", machine.dev_ip);
+    read("printer_type", machine.printer_type);
+    read("model_code", machine.model_code);
+    read("printer_agent_id", machine.printer_agent_id);
+    read("access_code", machine.access_code);
+    read("ca_file", machine.ca_file);
+    read("vpn_ip", machine.vpn_ip);
+    return machine;
+}
+
 const std::string AppConfig::SECTION_FILAMENTS = "filaments";
 const std::string AppConfig::SECTION_MATERIALS = "sla_materials";
 const std::string AppConfig::SECTION_EMBOSS_STYLE = "font";
@@ -994,27 +1035,12 @@ std::string AppConfig::load(bool read_only)
             } else if (it.key() == "local_machines") {
                 for (auto m = it.value().begin(); m != it.value().end(); ++m) {
                     const auto&    p = m.value();
-                    BBLocalMachine local_machine;
-                    local_machine.dev_id = m.key();
-                    if (p.contains("dev_name"))
-                        local_machine.dev_name = p["dev_name"].get<std::string>();
-                    if (p.contains("dev_ip"))
-                        local_machine.dev_ip = p["dev_ip"].get<std::string>();
-                    if (p.contains("printer_type"))
-                        local_machine.printer_type = p["printer_type"].get<std::string>();
-                    if (p.contains("model_code"))
-                        local_machine.model_code = p["model_code"].get<std::string>();
-                    if (p.contains("printer_agent_id"))
-                        local_machine.printer_agent_id = p["printer_agent_id"].get<std::string>();
+                    BBLocalMachine local_machine = local_machine_from_json(m.key(), p);
                     // Entries saved before agents were recorded have none. Bambu printers are keyed by
                     // serial number; the other agents used the address, which is the IP or has a '.' or ':'.
                     if (local_machine.printer_agent_id.empty() && local_machine.dev_id != local_machine.dev_ip &&
                         local_machine.dev_id.find_first_of(".:") == std::string::npos)
                         local_machine.printer_agent_id = "bbl";
-                    if (p.contains("access_code"))
-                        local_machine.access_code = p["access_code"].get<std::string>();
-                    if (p.contains("ca_file"))
-                        local_machine.ca_file = p["ca_file"].get<std::string>();
                     m_local_machines[local_machine.dev_id] = local_machine;
                 }
             } else {
@@ -1222,18 +1248,7 @@ void AppConfig::save()
         j["orca_presets"].push_back(preset.second);
     }
     for (const auto& local_machine : m_local_machines) {
-        json m_json;
-        m_json["dev_name"]         = local_machine.second.dev_name;
-        m_json["dev_ip"]           = local_machine.second.dev_ip;
-        m_json["printer_type"]     = local_machine.second.printer_type;
-        if (!local_machine.second.model_code.empty())
-            m_json["model_code"] = local_machine.second.model_code;
-        m_json["printer_agent_id"] = local_machine.second.printer_agent_id;
-        m_json["access_code"]      = local_machine.second.access_code;
-        if (!local_machine.second.ca_file.empty())
-            m_json["ca_file"] = local_machine.second.ca_file;
-
-        j["local_machines"][local_machine.first] = m_json;
+        j["local_machines"][local_machine.first] = local_machine_to_json(local_machine.second);
     }
     const std::string config_str = j.dump(1, '\t');
     if (write_config_file(path, config_str + "\n", config_str))
@@ -1469,6 +1484,39 @@ void AppConfig::clear_local_machine_access_code(const std::string& dev_id, const
     if (is_bbl_agent) {
         erase("access_code", dev_id);
         erase("user_access_code", dev_id);
+    }
+}
+
+void AppConfig::remember_lan_printer(const BBLocalMachine& machine)
+{
+    if (machine.dev_id.empty())
+        return;
+    // A printer's name need not be valid UTF-8, on which dump() would throw.
+    set_str(REMEMBERED_LAN_PRINTERS_SECTION, machine.dev_id,
+            local_machine_to_json(machine).dump(-1, ' ', false, json::error_handler_t::replace));
+}
+
+void AppConfig::set_last_lan_printer(const std::string& dev_id)
+{
+    set(LAST_LAN_PRINTER_KEY, dev_id);
+}
+
+std::optional<BBLocalMachine> AppConfig::remembered_lan_printer(const std::string& dev_id) const
+{
+    if (!has_section(REMEMBERED_LAN_PRINTERS_SECTION))
+        return std::nullopt;
+    const auto& printers = get_section(REMEMBERED_LAN_PRINTERS_SECTION);
+    auto        it       = printers.find(dev_id.empty() ? get(LAST_LAN_PRINTER_KEY) : dev_id);
+    // Details saved before a last printer was recorded: with a single printer there is no doubt.
+    if (it == printers.end() && dev_id.empty() && printers.size() == 1)
+        it = printers.begin();
+    if (it == printers.end())
+        return std::nullopt;
+    try {
+        return local_machine_from_json(it->first, json::parse(it->second));
+    } catch (const std::exception& e) {
+        BOOST_LOG_TRIVIAL(warning) << "Ignoring unreadable details of a remembered printer: " << e.what();
+        return std::nullopt;
     }
 }
 

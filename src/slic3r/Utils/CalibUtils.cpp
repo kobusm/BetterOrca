@@ -1985,7 +1985,7 @@ void CalibUtils::send_to_print(const CalibInfo &calib_info, wxString &error_mess
     print_worker = std::make_unique<PlaterWorker<BoostThreadWorker>>(wxGetApp().plater(), std::move(process_bar), "calib_worker");
 
     auto print_job              = std::make_unique<PrintJob>(dev_id);
-    print_job->m_dev_ip         = obj_->get_dev_ip();
+    print_job->m_dev_ip         = obj_->get_active_ip();
     print_job->m_ftp_folder     = obj_->get_ftp_folder();
     print_job->m_access_code    = obj_->get_access_code();
 
@@ -2091,7 +2091,7 @@ void CalibUtils::send_to_print(const std::vector<CalibInfo> &calib_infos, wxStri
     print_worker = std::make_unique<PlaterWorker<BoostThreadWorker>>(wxGetApp().plater(), std::move(process_bar), "calib_worker");
 
     auto print_job                = std::make_shared<PrintJob>(dev_id);
-    print_job->m_dev_ip      = obj_->get_dev_ip();
+    print_job->m_dev_ip      = obj_->get_active_ip();
     print_job->m_ftp_folder  = obj_->get_ftp_folder();
     print_job->m_access_code = obj_->get_access_code();
 

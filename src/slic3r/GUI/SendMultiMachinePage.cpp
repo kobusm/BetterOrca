@@ -552,7 +552,7 @@ PrintParams SendMultiMachinePage::request_params(MachineObject* obj)
     else
         curr_plate_idx = m_plater->get_partplate_list().get_curr_plate_index() + 1;
 
-    params.dev_ip = obj->get_dev_ip();
+    params.dev_ip = obj->get_active_ip();
     params.dev_id = obj->get_dev_id();
     params.dev_name = obj->get_dev_name();
     params.ftp_folder = obj->get_ftp_folder();

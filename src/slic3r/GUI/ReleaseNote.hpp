@@ -50,7 +50,9 @@
 
 #include "Jobs/Worker.hpp"
 
-namespace Slic3r { namespace GUI {
+namespace Slic3r {
+struct BBLocalMachine;
+namespace GUI {
 
 wxDECLARE_EVENT(EVT_SECONDARY_CHECK_CONFIRM, wxCommandEvent);
 wxDECLARE_EVENT(EVT_SECONDARY_CHECK_CANCEL, wxCommandEvent);
@@ -344,6 +346,9 @@ public:
     Label* m_test_wrong_msg{ nullptr };
     TextInput* m_input_ip{ nullptr };
     TextInput* m_input_access_code{ nullptr };
+    Label* m_tips_vpn_ip{ nullptr };
+    TextInput* m_input_vpn_ip{ nullptr };
+    Label* m_vpn_ip_hint{ nullptr };
     wxTextCtrl* m_input_cafile{ nullptr };
     Button* m_button_cafile{ nullptr };
     TextInput* m_input_printer_name{ nullptr };
@@ -376,7 +381,9 @@ public:
     void on_send_retry();
     void update_test_msg_event(wxCommandEvent &evt);
     void post_update_test_msg(std::weak_ptr<InputIpAddressDialog> w, wxString text, bool beconnect);
-    void workerThreadFunc(std::string str_ip, std::string str_access_code, std::string sn, std::string model_id, std::string name, std::string ca_file);
+    void workerThreadFunc(std::string str_ip, std::string str_access_code, std::string sn, std::string model_id, std::string name, std::string ca_file, std::string vpn_ip);
+    void prefill(const BBLocalMachine& printer);
+    std::string entered_vpn_ip() const;
     bool is_bbl_agent() const;
     void init_cafile_input();
     void OnTimer(wxTimerEvent& event);

@@ -122,6 +122,9 @@ private:
     std::string access_code;
     std::string ca_file;
     bool m_access_revoked = false;
+    std::string  vpn_ip;
+    bool         m_using_vpn{false};   // the current connection goes through vpn_ip
+    unsigned int m_connect_attempt{0}; // tells the latest connect() from those it replaced
 
     // type, time stamp, delay
     std::vector<std::tuple<std::string, uint64_t, uint64_t>> message_delay;
@@ -205,6 +208,12 @@ public:
 
     std::string get_dev_ip() const { return dev_ip; }
     void set_dev_ip(std::string ip) { dev_ip = ip;  }
+    // Second address of a Bambu LAN printer, tried when dev_ip does not answer (see BBLocalMachine::vpn_ip).
+    std::string get_vpn_ip() const { return vpn_ip; }
+    void set_vpn_ip(std::string ip, bool only_refresh = true);
+    bool is_using_vpn() const { return m_using_vpn && !vpn_ip.empty(); }
+    // The address to reach the printer at now: for files, camera and jobs, not for storing.
+    std::string get_active_ip() const { return is_using_vpn() ? vpn_ip : dev_ip; }
     // The address of the printer's web interface, for when the printer preset has no print host.
     std::string get_web_ui_host() const;
 
@@ -706,8 +715,13 @@ public:
 
 
     /* machine mqtt apis */
+    // With a VPN address set, first checks in the background which address answers, then connects.
     int connect();
     int disconnect();
+private:
+    int  connect_to(const std::string& address);
+    bool belongs_to_bbl_agent() const;
+public:
 
     json_diff print_json;
 

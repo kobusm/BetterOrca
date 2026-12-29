@@ -476,7 +476,7 @@ void PartSkipDialog::fetchUrl(boost::weak_ptr<PrinterFileSystem> wfs)
     if (agent) {
         switch (url_state) {
         case URL_TCP: {
-            std::string devIP      = obj->get_dev_ip();
+            std::string devIP      = obj->get_active_ip();
             std::string accessCode = obj->get_access_code();
             std::string tcp_url    = "bambu:///local/" + devIP + "?port=6000&user=" + "bblp" + "&passwd=" + accessCode;
             CallAfter([=] {

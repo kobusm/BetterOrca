@@ -1051,7 +1051,7 @@ void SendToPrinterDialog::on_ok(wxCommandEvent &event)
     else
     {
         auto m_send_job           = std::make_unique<SendJob>(m_printer_last_select);
-        m_send_job->m_dev_ip      = obj_->get_dev_ip();
+        m_send_job->m_dev_ip      = obj_->get_active_ip();
         m_send_job->m_access_code = obj_->get_access_code();
 
 
@@ -1377,7 +1377,7 @@ void SendToPrinterDialog::update_show_status()
     {
         if (obj_->is_support_brtc && !m_ftp_try_connect)
         {
-            std::string dev_id = obj_->get_dev_ip();
+            std::string dev_id = obj_->get_active_ip();
             if (m_device_select != dev_id)
             {
                 show_status(PrintDialogStatus::PrintStatusConnecting);
@@ -1771,7 +1771,7 @@ void SendToPrinterDialog::GetConnection()
         std::string dev_id = obj->get_dev_id();
 
         if (m_tcp_try_connect) {
-            std::string devIP      = obj->get_dev_ip();
+            std::string devIP      = obj->get_active_ip();
             std::string accessCode = obj->get_access_code();
             std::string url        = "bambu:///local/" + devIP + "?port=6000&user=" + "bblp" + "&passwd=" + accessCode;
             BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << ": Connect method tcp, dev_id=" << dev_id

@@ -161,6 +161,10 @@ void ConnectPrinterDialog::set_machine_object(MachineObject* obj)
 {
     m_obj = obj;
     init_bitmap();
+    // Logging a printer out forgets its code; offer the last one again.
+    if (m_obj && m_obj->printer_agent_id == BBL_PRINTER_AGENT_ID && wxGetApp().app_config)
+        if (const auto printer = wxGetApp().app_config->remembered_lan_printer(m_obj->get_dev_id()))
+            m_textCtrl_code->GetTextCtrl()->ChangeValue(from_u8(printer->access_code));
 }
 
 void ConnectPrinterDialog::on_input_enter(wxCommandEvent& evt)

@@ -4,6 +4,7 @@
 #include <set>
 #include <chrono>
 #include <map>
+#include <optional>
 #include <string>
 #include "LocalesUtils.hpp"
 #include <boost/algorithm/string/trim_all.hpp>
@@ -104,12 +105,15 @@ struct BBLocalMachine
     // Path of a CA certificate the user chose in the connect dialog, for a printer behind a proxy
     // with its own CA. Kept per device, never taken from a printer preset.
     std::string ca_file;
+    // Second address of the printer, such as its address in a VPN, tried when dev_ip does not answer.
+    // dev_ip can't hold it: discovery and the printer itself keep setting that to the local address.
+    std::string vpn_ip;
 
     bool operator==(const BBLocalMachine& other) const
     {
         return dev_name == other.dev_name && dev_ip == other.dev_ip && dev_id == other.dev_id && printer_type == other.printer_type &&
                model_code == other.model_code && printer_agent_id == other.printer_agent_id && access_code == other.access_code &&
-               ca_file == other.ca_file;
+               ca_file == other.ca_file && vpn_ip == other.vpn_ip;
     }
     bool operator!=(const BBLocalMachine& other) const { return !operator==(other); }
 };
@@ -333,6 +337,13 @@ public:
     }
 
     void clear_local_machine_access_code(const std::string& dev_id, const std::string& agent_id);
+
+    // The connection details of LAN printers, kept after a printer is logged out or its access code is
+    // refused, only to fill in the connect dialogs. They never make a printer count as bound.
+    void                          remember_lan_printer(const BBLocalMachine& machine);
+    void                          set_last_lan_printer(const std::string& dev_id);
+    // The details of `dev_id`, or of the printer last connected to when it is empty.
+    std::optional<BBLocalMachine> remembered_lan_printer(const std::string& dev_id = "") const;
 
     const std::vector<std::string> &get_filament_presets() const { return m_filament_presets; }
     void set_filament_presets(const std::vector<std::string> &filament_presets){

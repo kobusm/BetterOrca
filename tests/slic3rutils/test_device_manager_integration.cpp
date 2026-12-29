@@ -17,6 +17,7 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include <slic3r/GUI/DeviceCore/DevConfig.h>
+#include <slic3r/GUI/DeviceCore/DevLanAddress.h>
 #include <slic3r/GUI/DeviceCore/DevManager.h>
 #include <slic3r/GUI/DeviceManager.hpp>
 #include <slic3r/GUI/Mcp/McpTools.hpp>
@@ -31,8 +32,11 @@
 #include <slic3r/Utils/OrcaCloudServiceAgent.hpp>
 #include <slic3r/Utils/OrcaPrinterAgent.hpp>
 
+#include <boost/asio/io_context.hpp>
+#include <boost/asio/ip/tcp.hpp>
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <memory>
 #include <cstdint>
 #include <optional>
@@ -87,6 +91,7 @@ public:
     int connect_printer(const PrinterConnectionParams& params) override
     {
         connected_ca_file = params.ca_file;
+        connected_host    = params.host;
         return 0;
     }
 
@@ -99,6 +104,7 @@ public:
     std::string published_device;
     json published_message;
     std::string connected_ca_file;
+    std::string connected_host;
     int reply = 0; // what a send returns: 0 when the printer took the message
     int selections{0};
 
@@ -782,4 +788,119 @@ TEST_CASE("Only an unbound or another preset's LAN entry moves to the active pri
     machine.dev_connection_type = connection;
 
     CHECK(DeviceManager::local_machine_needs_rebind(machine, "snapmaker") == expected);
+}
+
+TEST_CASE("The local address is tried before the VPN address", "[DeviceManager][LanAddress]")
+{
+    const auto [local, vpn, answering, use_vpn, tried] =
+        GENERATE(table<std::string, std::string, std::vector<std::string>, bool, std::vector<std::string>>({
+            {"local", "vpn", {"local", "vpn"}, false, {"local"}},
+            {"local", "vpn", {"vpn"}, true, {"local", "vpn"}},
+            {"local", "vpn", {}, false, {"local", "vpn"}}, // the error is then about the local address
+            {"local", "", {}, false, {}},
+            {"", "vpn", {}, true, {}},
+        }));
+    CAPTURE(local, vpn, answering);
+    std::vector<std::string> asked;
+    const std::vector<std::string>& up = answering;
+    CHECK(DevLanAddress::should_use_vpn(local, vpn, [&](const std::string& address) {
+        asked.push_back(address);
+        return std::find(up.begin(), up.end(), address) != up.end();
+    }) == use_vpn);
+    CHECK(asked == tried);
+}
+
+TEST_CASE("An address is reachable only while something listens at the port", "[DeviceManager][LanAddress]")
+{
+    using boost::asio::ip::tcp;
+    boost::asio::io_context ioc;
+    tcp::acceptor           listener(ioc, tcp::endpoint(boost::asio::ip::make_address("127.0.0.1"), 0));
+    const unsigned short    port = listener.local_endpoint().port();
+    const std::chrono::milliseconds timeout{1000};
+
+    CHECK(DevLanAddress::is_reachable("127.0.0.1", port, timeout));
+    // As the connect dialog accepts it: only the host counts.
+    CHECK(DevLanAddress::is_reachable("https://127.0.0.1:1", port, timeout));
+    listener.close();
+    CHECK_FALSE(DevLanAddress::is_reachable("127.0.0.1", port, timeout));
+    CHECK_FALSE(DevLanAddress::is_reachable("", port, timeout));
+}
+
+TEST_CASE("A Bambu printer connects through its VPN address only when the local one does not answer", "[DeviceManager][LanAddress][integration]")
+{
+    using boost::asio::ip::tcp;
+    const bool at_home = GENERATE(true, false);
+    CAPTURE(at_home);
+    const std::string local = "127.0.0.1", vpn = "::1";
+
+    // Stands in for the printer, at the port Bambu printers use.
+    boost::asio::io_context   ioc;
+    boost::system::error_code ec;
+    tcp::acceptor             listener(ioc);
+    const tcp::endpoint       endpoint(boost::asio::ip::make_address(at_home ? local : vpn), DevLanAddress::BBL_MQTT_PORT);
+    listener.open(endpoint.protocol(), ec);
+    if (!ec)
+        listener.bind(endpoint, ec);
+    if (!ec)
+        listener.listen(1, ec);
+    if (ec || (!at_home && DevLanAddress::is_reachable(local)))
+        SKIP("port 8883 or IPv6 is not available here");
+
+    ScopedAppConfig app_config;
+    auto            agent = std::make_shared<TestPrinterAgent>(BBL_PRINTER_AGENT_ID);
+    NetworkAgent    network(nullptr, agent);
+    DeviceManager   manager(&network, false, &app_config.config);
+    MachineObject   printer(&manager, &network, "Test printer", "SERIAL-0123", local);
+    printer.printer_agent_id = BBL_PRINTER_AGENT_ID;
+    printer.set_access_code("12345678", false);
+    printer.set_vpn_ip(vpn, false);
+
+    REQUIRE(printer.connect() == 0);
+    CHECK(agent->connected_host == (at_home ? local : vpn));
+    CHECK(printer.is_using_vpn() == !at_home);
+
+    // The printer reports its local address over the VPN too; files and camera must keep using the VPN.
+    printer.set_dev_ip("192.0.2.20");
+    CHECK(printer.get_active_ip() == (at_home ? "192.0.2.20" : vpn));
+    CHECK(printer.get_vpn_ip() == vpn);
+}
+
+TEST_CASE("A printer's connection details outlive logging it out", "[DeviceManager][integration]")
+{
+    ScopedAppConfig app_config;
+    AppConfig&      config = app_config.config;
+    auto            agent  = std::make_shared<TestPrinterAgent>(BBL_PRINTER_AGENT_ID);
+    NetworkAgent    network(nullptr, agent);
+
+    BBLocalMachine machine;
+    machine.dev_id       = "SERIAL-0123";
+    machine.dev_name     = "Test printer";
+    machine.dev_ip       = "192.0.2.10";
+    machine.printer_type = "N2S";
+    {
+        DeviceManager  manager(&network, false, &config);
+        MachineObject* printer = manager.insert_local_device(machine, "lan", "free", "", "12345678");
+        REQUIRE(printer != nullptr);
+        printer->set_vpn_ip("100.64.0.5");
+        CHECK(config.get_local_machines().at(machine.dev_id).vpn_ip == "100.64.0.5");
+
+        // What logging out does.
+        config.clear_local_machine_access_code(machine.dev_id, BBL_PRINTER_AGENT_ID);
+        config.erase_local_machine(machine.dev_id);
+        printer->revoke_access();
+    }
+
+    const auto remembered = config.remembered_lan_printer();
+    REQUIRE(remembered);
+    CHECK(remembered->dev_id == machine.dev_id);
+    CHECK(remembered->dev_ip == machine.dev_ip);
+    CHECK(remembered->access_code == "12345678");
+    CHECK(remembered->vpn_ip == "100.64.0.5");
+
+    // The printer stays logged out, and gets its VPN address back when it is bound again.
+    DeviceManager manager(&network, false, &config);
+    CHECK(manager.get_local_machine(machine.dev_id) == nullptr);
+    MachineObject* printer = manager.insert_local_device(machine, "lan", "free", "", "12345678");
+    REQUIRE(printer != nullptr);
+    CHECK(printer->get_vpn_ip() == "100.64.0.5");
 }

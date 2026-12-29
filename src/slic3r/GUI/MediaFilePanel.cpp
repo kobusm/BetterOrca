@@ -265,7 +265,7 @@ void MediaFilePanel::UpdateByObj(MachineObject* obj)
     std::string machine = obj ? obj->get_dev_id() : "";
     if (obj) {
         m_lan_mode     = obj->is_lan_mode_printer();
-        m_lan_ip       = obj->get_dev_ip();
+        m_lan_ip       = obj->get_active_ip();
         m_lan_passwd   = obj->get_access_code();
         m_dev_ver      = obj->get_ota_version();
         m_device_busy  = obj->is_camera_busy_off();

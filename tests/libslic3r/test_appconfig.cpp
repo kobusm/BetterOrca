@@ -177,6 +177,7 @@ TEST_CASE("Local machine agent replacements survive save and reload", "[AppConfi
     replacement.printer_agent_id = "moonraker";
     replacement.access_code = GENERATE("", "new-key", "88888888");
     replacement.ca_file     = GENERATE("", "new-ca.crt");
+    replacement.vpn_ip      = GENERATE("", "100.64.0.5");
     config.update_local_machine(replacement);
     REQUIRE(config.dirty());
     REQUIRE(config.get_local_machines().at(saved.dev_id) == replacement);
@@ -472,4 +473,42 @@ TEST_CASE("The Stealth mode setting stays on after sign-in", "[AppConfig]") {
     config.set_cloud_logged_in(true);
 
     CHECK(config.get_stealth_mode());
+}
+
+TEST_CASE("Remembered LAN printers survive save and reload", "[AppConfig]")
+{
+    ScopedDataDir data_dir("remembered-lan-printers");
+    save_main_thread_id();
+    AppConfig config;
+    CHECK_FALSE(config.remembered_lan_printer());
+
+    BBLocalMachine first;
+    first.dev_id           = "SERIAL-1";
+    first.dev_name         = "Printer \"one\"";
+    first.dev_ip           = "192.168.1.20";
+    first.vpn_ip           = "100.64.0.5";
+    first.printer_type     = "N2S";
+    first.printer_agent_id = "bbl";
+    first.access_code      = "12345678";
+    config.remember_lan_printer(first);
+    // The only printer is the last one, even before one is recorded as such.
+    REQUIRE(config.remembered_lan_printer());
+    CHECK(*config.remembered_lan_printer() == first);
+
+    BBLocalMachine second = first;
+    second.dev_id         = "SERIAL-2";
+    second.access_code    = "87654321";
+    config.remember_lan_printer(second);
+    CHECK_FALSE(config.remembered_lan_printer());
+    config.set_last_lan_printer(second.dev_id);
+    config.save();
+
+    AppConfig reloaded;
+    REQUIRE(reloaded.load().empty());
+    REQUIRE(reloaded.remembered_lan_printer());
+    CHECK(*reloaded.remembered_lan_printer() == second);
+    REQUIRE(reloaded.remembered_lan_printer(first.dev_id));
+    CHECK(*reloaded.remembered_lan_printer(first.dev_id) == first);
+    CHECK_FALSE(reloaded.remembered_lan_printer("SERIAL-3"));
+    CHECK(reloaded.get_local_machines().empty());
 }

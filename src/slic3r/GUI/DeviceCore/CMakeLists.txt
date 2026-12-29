@@ -45,6 +45,8 @@ list(APPEND SLIC3R_GUI_SOURCES
     GUI/DeviceCore/DevLamp.h
     GUI/DeviceCore/DevLamp.cpp
     GUI/DeviceCore/DevLampCtrl.cpp
+    GUI/DeviceCore/DevLanAddress.h
+    GUI/DeviceCore/DevLanAddress.cpp
     GUI/DeviceCore/DevManager.h
     GUI/DeviceCore/DevManager.cpp
     GUI/DeviceCore/DevMapping.h

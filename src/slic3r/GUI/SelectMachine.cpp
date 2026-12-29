@@ -3906,7 +3906,7 @@ void SelectMachineDialog::on_send_print()
     }
 
     m_print_job = std::make_shared<PrintJob>(m_printer_last_select);
-    m_print_job->m_dev_ip = obj_->get_dev_ip();
+    m_print_job->m_dev_ip = obj_->get_active_ip();
     m_print_job->m_ftp_folder = supports_directories && obj_->is_lan_mode_printer() ? upload_directory : obj_->get_ftp_folder();
     m_print_job->m_access_code = obj_->get_access_code();
 #if !BBL_RELEASE_TO_PUBLIC

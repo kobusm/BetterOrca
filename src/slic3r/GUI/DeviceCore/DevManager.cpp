@@ -93,6 +93,15 @@ namespace {
         auto        it       = machines.find(dev_id);
         return it != machines.end() && it->second.printer_agent_id == agent_id ? it->second.ca_file : "";
     }
+
+    // Also found after the printer was logged out, so that binding it again keeps its VPN address.
+    std::string get_stored_vpn_ip(Slic3r::AppConfig* config, const std::string& dev_id, const std::string& agent_id)
+    {
+        if (agent_id != Slic3r::BBL_PRINTER_AGENT_ID || dev_id.empty())
+            return "";
+        const auto printer = config->remembered_lan_printer(dev_id);
+        return printer ? printer->vpn_ip : "";
+    }
 }
 
 namespace Slic3r
@@ -139,6 +148,7 @@ namespace Slic3r
             obj->last_alive          = Slic3r::Utils::get_current_time_utc();
             obj->set_access_code(get_access_code_with_legacy_fallback(config, m.dev_id, obj->printer_agent_id), false);
             obj->set_ca_file(m.ca_file, false);
+            obj->set_vpn_ip(m.vpn_ip, false);
             if (obj->has_access_right()) {
                 localMachineList.insert(std::make_pair(m.dev_id, obj));
             } else {
@@ -162,7 +172,10 @@ namespace Slic3r
                     local_machine.printer_agent_id = m.printer_agent_id;
                     local_machine.access_code      = m.get_access_code();
                     local_machine.ca_file          = m.get_ca_file();
+                    local_machine.vpn_ip           = m.get_vpn_ip();
                     config->update_local_machine(local_machine);
+                    if (m.printer_agent_id == BBL_PRINTER_AGENT_ID && !local_machine.access_code.empty())
+                        config->remember_lan_printer(local_machine);
                 }
             } else {
                 config->erase_local_machine(m.get_dev_id());
@@ -515,6 +528,7 @@ namespace Slic3r
                 if (config) {
                     obj->set_access_code(get_access_code_with_legacy_fallback(config, dev_id, obj->printer_agent_id), false);
                     obj->set_ca_file(get_stored_ca_file(config, dev_id, obj->printer_agent_id), false);
+                    obj->set_vpn_ip(get_stored_vpn_ip(config, dev_id, obj->printer_agent_id), false);
                 }
                 localMachineList.insert(std::make_pair(dev_id, obj));
                 refresh_web_view = true;
@@ -561,6 +575,8 @@ namespace Slic3r
         } else {
             obj = new MachineObject(this, m_agent, machine.dev_name, machine.dev_id, machine.dev_ip);
             obj->printer_agent_id = get_current_printer_agent_id();
+            if (get_app_config())
+                obj->set_vpn_ip(get_stored_vpn_ip(get_app_config(), machine.dev_id, obj->printer_agent_id), false);
             localMachineList.insert(std::make_pair(machine.dev_id, obj));
         }
         // Only Bambu printers use the C11 fallback. Other agents may not report a model,
@@ -849,6 +865,8 @@ namespace Slic3r
 
         selected_machine = dev_id;
         record_user_last_machine(selected_machine);
+        if (it != my_machine_list.end() && it->second->is_lan_mode_printer() && it->second->printer_agent_id == BBL_PRINTER_AGENT_ID && get_app_config())
+            get_app_config()->set_last_lan_printer(dev_id);
         if (selection_changed) {
             // Selection may complete after an agent switch and after the web page was shown.
             // Resolve the current selection on the GUI thread, not the outgoing machine here.

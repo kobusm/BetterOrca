@@ -83,6 +83,10 @@ Bambu's network plug-in can refuse print jobs from this app with error `-26`. Th
 - Print over LAN. This needs all three: **LAN Only mode** on the printer, the separate **Developer mode** below it, and the network plug-in version marked **(legacy)** in **Preferences > Online**. If the printer still refuses the print, turn Developer mode off and on again. LAN Only mode turns off cloud printing, and Developer mode removes the printer's authorization check, so use it only on a network you trust.
 - Copy the exported file to the printer's storage and start it on the printer.
 
+The window for connecting with an IP and access code remembers the last printer: its address, serial number, model and access code, even after you log it out. They are stored unencrypted in the settings folder.
+
+It also takes a **VPN address**, for printing while you are away. BetterOrca tries the local IP first and uses the VPN address when the printer does not answer there.
+
 ## Source and license
 
 Fine layers were made by [I-changed-a-thing](https://github.com/I-changed-a-thing/OrcaSlicer), who also took the pictures on this page. How they work is described in [docs/HLSD/fine-layers.md](docs/HLSD/fine-layers.md).

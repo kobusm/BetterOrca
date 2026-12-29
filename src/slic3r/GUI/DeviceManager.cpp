@@ -94,6 +94,7 @@
 
 #include "DeviceCore/DevMappingNozzle.h"
 #include "DeviceCore/DevManager.h"
+#include "DeviceCore/DevLanAddress.h"
 #include "DeviceCore/DevUtil.h"
 
 // Orca: adopt DeviceCore split — axis/calib/chamber/status/upgrade modules
@@ -583,6 +584,15 @@ void MachineObject::set_access_code(std::string code, bool only_refresh)
 void MachineObject::set_ca_file(std::string path, bool only_refresh)
 {
     ca_file = std::move(path);
+    if (only_refresh && is_lan_mode_printer() && has_access_right()) {
+        if (AppConfig* config = m_manager ? m_manager->get_app_config() : GUI::wxGetApp().app_config)
+            DeviceManager::update_local_machine(*this, config);
+    }
+}
+
+void MachineObject::set_vpn_ip(std::string ip, bool only_refresh)
+{
+    vpn_ip = std::move(ip);
     if (only_refresh && is_lan_mode_printer() && has_access_right()) {
         if (AppConfig* config = m_manager ? m_manager->get_app_config() : GUI::wxGetApp().app_config)
             DeviceManager::update_local_machine(*this, config);
@@ -2744,14 +2754,59 @@ std::string MachineObject::get_web_ui_host() const
     return get_dev_ip();
 }
 
+// A local machine saved before agent ids existed belongs to the agent that connects it now.
+bool MachineObject::belongs_to_bbl_agent() const
+{
+    const std::string agent_id = !printer_agent_id.empty() ? printer_agent_id :
+                                 m_manager                 ? m_manager->get_current_printer_agent_id() : std::string();
+    return agent_id == BBL_PRINTER_AGENT_ID;
+}
+
 int MachineObject::connect()
 {
-    if (m_access_revoked || get_dev_ip().empty()) return -1;
+    const unsigned int attempt = ++m_connect_attempt;
+    m_using_vpn = false;
+    if (m_access_revoked) return -1;
+    if (vpn_ip.empty() || !belongs_to_bbl_agent())
+        return connect_to(get_dev_ip());
+
+    // The plug-in takes about 24 s to give up on an address, and does not survive being torn down
+    // meanwhile, so find out which address answers before it connects.
+    const auto use_vpn = [local = get_dev_ip(), vpn = vpn_ip] {
+        return DevLanAddress::should_use_vpn(local, vpn, [](const std::string& address) { return DevLanAddress::is_reachable(address); });
+    };
+    if (!wxTheApp) { // nothing to return to the main thread through
+        m_using_vpn = use_vpn();
+        return connect_to(get_active_ip());
+    }
+    std::thread([this, attempt, use_vpn, token = std::weak_ptr<int>(m_token)] {
+        const bool vpn = use_vpn();
+        if (!wxTheApp)
+            return; // the app closed meanwhile
+        GUI::wxGetApp().CallAfter([this, attempt, vpn, token] {
+            if (token.expired() || GUI::wxGetApp().is_closing() || attempt != m_connect_attempt)
+                return; // deleted, or a later connect() took over
+            const MachineObject* selected = m_manager ? m_manager->get_selected_machine() : this;
+            if (!selected || selected->get_dev_id() != get_dev_id()) {
+                set_lan_mode_connection_state(false); // deselected while checking
+                return;
+            }
+            m_using_vpn = vpn;
+            BOOST_LOG_TRIVIAL(info) << "connecting through the " << (vpn ? "VPN" : "local") << " address, dev_id=" << get_dev_id();
+            connect_to(get_active_ip());
+        });
+    }).detach();
+    return 0;
+}
+
+int MachineObject::connect_to(const std::string& address)
+{
+    if (m_access_revoked || address.empty()) return -1;
     std::string username = m_agent ? m_agent->default_lan_username() : std::string();
     std::string password = get_access_code();
 
     std::string port;
-    std::string input = get_dev_ip();
+    std::string input = address;
 
     bool use_ssl = input.rfind("https", 0) == 0;
 
@@ -2763,10 +2818,7 @@ int MachineObject::connect()
         Http::get_host_from_url(get_dev_id(), &port);
     // A Bambu printer's CA is chosen per device in the connect dialog. Never take it from the
     // selected preset: it may belong to another printer, or come from an imported profile.
-    // A local machine saved before agent ids existed belongs to the agent that connects it now.
-    const std::string agent_id = !printer_agent_id.empty() ? printer_agent_id :
-                                 m_manager                 ? m_manager->get_current_printer_agent_id() : std::string();
-    const bool  is_bbl  = agent_id == BBL_PRINTER_AGENT_ID;
+    const bool  is_bbl  = belongs_to_bbl_agent();
     std::string ca_file = is_bbl ? get_ca_file() : std::string();
 
     if (wxTheApp && GUI::wxGetApp().preset_bundle) {
@@ -2788,7 +2840,7 @@ int MachineObject::connect()
     }
 
     if (host.empty())
-        host = get_dev_ip();
+        host = address;
 
     if (m_agent) {
         try {

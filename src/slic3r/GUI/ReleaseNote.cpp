@@ -1559,6 +1559,17 @@ InputIpAddressDialog::InputIpAddressDialog(wxWindow *parent)
     m_input_top_sizer->Add(0, 0, 0, wxTOP, FromDIP(4));
     m_input_top_sizer->Add(m_input_area, 0, wxRIGHT | wxEXPAND, FromDIP(18));
 
+    m_tips_vpn_ip  = new Label(ip_input_top_panel, _L("VPN address (optional)"));
+    m_input_vpn_ip = new TextInput(ip_input_top_panel, wxEmptyString, wxEmptyString);
+    m_input_vpn_ip->Bind(wxEVT_TEXT, &InputIpAddressDialog::on_text, this);
+    m_input_vpn_ip->SetMinSize(wxSize(FromDIP(356), FromDIP(28)));
+    m_input_vpn_ip->SetMaxSize(wxSize(FromDIP(356), FromDIP(28)));
+    m_vpn_ip_hint = new Label(ip_input_top_panel, _L("Used when the printer does not answer at the IP above, for example when you are away from home."));
+    m_vpn_ip_hint->Wrap(FromDIP(352));
+    m_input_top_sizer->Add(m_tips_vpn_ip, 0, wxTOP | wxEXPAND, FromDIP(10));
+    m_input_top_sizer->Add(m_input_vpn_ip, 0, wxTOP, FromDIP(4));
+    m_input_top_sizer->Add(m_vpn_ip_hint, 0, wxTOP | wxEXPAND, FromDIP(4));
+
     m_tips_cafile = new Label(ip_input_top_panel, _L("HTTPS CA File"));
     m_input_cafile = new wxTextCtrl(ip_input_top_panel, wxID_ANY);
     m_input_cafile->SetMinSize(wxSize(FromDIP(260), FromDIP(28)));
@@ -1804,9 +1815,37 @@ InputIpAddressDialog::InputIpAddressDialog(wxWindow *parent)
         int mode = e.GetInt();
         update_test_msg(wxEmptyString, true);
         switch_input_panel(mode);
+        wxCommandEvent dummy;
+        on_text(dummy); // the details may already be filled in
         Layout();
         Fit();
     });
+
+    // Without a printer of its own the dialog starts from the one last connected to.
+    if (is_bbl_agent() && wxGetApp().app_config)
+        if (const auto printer = wxGetApp().app_config->remembered_lan_printer())
+            prefill(*printer);
+}
+
+void InputIpAddressDialog::prefill(const BBLocalMachine& printer)
+{
+    m_input_ip->GetTextCtrl()->ChangeValue(from_u8(printer.dev_ip));
+    m_input_vpn_ip->GetTextCtrl()->ChangeValue(from_u8(printer.vpn_ip));
+    m_input_access_code->GetTextCtrl()->ChangeValue(from_u8(printer.access_code));
+    m_input_printer_name->GetTextCtrl()->ChangeValue(from_u8(printer.dev_name));
+    m_input_sn->GetTextCtrl()->ChangeValue(from_u8(printer.dev_id));
+    m_input_cafile->ChangeValue(from_u8(printer.ca_file));
+    for (const auto& [name, model_id] : m_models_map)
+        if (model_id == printer.printer_type)
+            m_input_modelID->SetStringSelection(name);
+
+    wxCommandEvent dummy;
+    on_text(dummy); // same button state as after user input
+}
+
+std::string InputIpAddressDialog::entered_vpn_ip() const
+{
+    return is_bbl_agent() ? into_u8(m_input_vpn_ip->GetTextCtrl()->GetValue().Strip(wxString::both)) : std::string();
 }
 
 void InputIpAddressDialog::switch_input_panel(int index)
@@ -1850,9 +1889,18 @@ void InputIpAddressDialog::update_title(wxString title)
 void InputIpAddressDialog::set_machine_obj(MachineObject* obj)
 {
     m_obj = obj;
-    m_input_ip->GetTextCtrl()->ChangeValue(m_obj->get_dev_ip());
-    m_input_access_code->GetTextCtrl()->ChangeValue(m_obj->get_access_code());
-    m_input_printer_name->GetTextCtrl()->ChangeValue(m_obj->get_dev_name());
+    BBLocalMachine printer;
+    printer.dev_id       = m_obj->get_dev_id();
+    printer.dev_name     = m_obj->get_dev_name();
+    printer.dev_ip       = m_obj->get_dev_ip();
+    printer.vpn_ip       = m_obj->get_vpn_ip();
+    printer.printer_type = m_obj->printer_type;
+    printer.access_code  = m_obj->get_access_code();
+    // A refused code is dropped from the printer; show it so that it can be corrected.
+    if (printer.access_code.empty() && is_bbl_agent() && wxGetApp().app_config)
+        if (const auto remembered = wxGetApp().app_config->remembered_lan_printer(printer.dev_id))
+            printer.access_code = remembered->access_code;
+    prefill(printer);
     init_cafile_input(); // m_obj may use another agent than the current one
 
     std::string img_str = DevPrinterConfigUtil::get_printer_connect_help_img(m_obj->printer_type);
@@ -1971,8 +2019,10 @@ void InputIpAddressDialog::on_ok(wxMouseEvent& evt)
     }
     std::string str_ca_file = is_bbl_agent() ? into_u8(m_input_cafile->GetValue().Strip(wxString::both)) : std::string();
 
+    const std::string str_vpn_ip = entered_vpn_ip();
+
     token_.reset(this, nop_deleter);
-    m_thread = new boost::thread(boost::bind(&InputIpAddressDialog::workerThreadFunc, this, str_ip, str_access_code, str_sn, str_model_id, str_name, str_ca_file));
+    m_thread = new boost::thread(boost::bind(&InputIpAddressDialog::workerThreadFunc, this, str_ip, str_access_code, str_sn, str_model_id, str_name, str_ca_file, str_vpn_ip));
 }
 
 // Bambu printers check certificates in the network plug-in and keep their CA per device; other
@@ -1986,6 +2036,8 @@ void InputIpAddressDialog::init_cafile_input()
     m_cafile_hint->SetLabel(editable ? _L("HTTPS CA file is optional. It is only needed if you use HTTPS with a self-signed certificate.") :
                                        _L("This system uses HTTPS certificates from the system Certificate Store or Keychain. To use a custom CA file, import it there."));
     m_cafile_hint->Wrap(FromDIP(352));
+    for (wxWindow* window : std::initializer_list<wxWindow*>{m_tips_vpn_ip, m_input_vpn_ip, m_vpn_ip_hint})
+        window->Show(bbl_agent);
 
     wxString ca_file;
     if (bbl_agent) {
@@ -2027,6 +2079,8 @@ void InputIpAddressDialog::on_send_retry()
     if (!m_obj) return;
     const bool        bbl_agent = is_bbl_agent();
     const std::string ca_file   = into_u8(m_input_cafile->GetValue().Strip(wxString::both));
+    if (bbl_agent)
+        m_obj->set_vpn_ip(entered_vpn_ip());
     if (!m_obj->is_support_send_to_sdcard) {
         if (bbl_agent)
             m_obj->set_ca_file(ca_file);
@@ -2055,7 +2109,7 @@ void InputIpAddressDialog::on_send_retry()
     });
 
     auto m_send_job           = std::make_unique<SendJob>(m_obj->get_dev_id());
-    m_send_job->m_dev_ip      = ip.ToStdString();
+    m_send_job->m_dev_ip      = m_obj->is_using_vpn() ? m_obj->get_vpn_ip() : ip.ToStdString();
     m_send_job->m_access_code = str_access_code.ToStdString();
 
 #if !BBL_RELEASE_TO_PUBLIC
@@ -2124,7 +2178,7 @@ void InputIpAddressDialog::post_update_test_msg(std::weak_ptr<InputIpAddressDial
     wxPostEvent(this, event);
 }
 
-void InputIpAddressDialog::workerThreadFunc(std::string str_ip, std::string str_access_code, std::string sn, std::string model_id, std::string name, std::string ca_file)
+void InputIpAddressDialog::workerThreadFunc(std::string str_ip, std::string str_access_code, std::string sn, std::string model_id, std::string name, std::string ca_file, std::string vpn_ip)
 {
     std::weak_ptr<InputIpAddressDialog> w = std::weak_ptr<InputIpAddressDialog>(token_);
 
@@ -2181,7 +2235,7 @@ void InputIpAddressDialog::workerThreadFunc(std::string str_ip, std::string str_
     }
     if (w.expired()) return;
 
-    CallAfter([this, detectData, str_ip, str_access_code, ca_file, w]() {
+    CallAfter([this, detectData, str_ip, str_access_code, ca_file, vpn_ip, w]() {
         DeviceManager* dev = wxGetApp().getDeviceManager();
         BBLocalMachine machine;
         machine.dev_name = detectData.dev_name;
@@ -2196,7 +2250,11 @@ void InputIpAddressDialog::workerThreadFunc(std::string str_ip, std::string str_
         if (w.expired()) return;
 
         if (m_obj) {
-            m_obj->set_ca_file(ca_file, false); // saved together with the access code below
+            // Saved together with the access code below. A printer already in the list keeps its old
+            // address in insert_local_device().
+            m_obj->set_dev_ip(str_ip);
+            m_obj->set_vpn_ip(vpn_ip, false);
+            m_obj->set_ca_file(ca_file, false);
             m_obj->set_access_code(str_access_code);
             wxGetApp().getDeviceManager()->set_selected_machine(m_obj->get_dev_id());
         }
@@ -2279,7 +2337,8 @@ void InputIpAddressDialog::on_text(wxCommandEvent &evt)
 
     // ORCA enabling / disabling buttons with conditions enough to change its style
     bool valid_access_code_length = str_access_code.IsEmpty() || str_access_code.Length() >= 8;
-    bool enable_btns = isValidEndpoint(str_ip.ToStdString()) && valid_access_code_length && invalid_access_code;
+    const std::string vpn_ip = entered_vpn_ip();
+    bool enable_btns = isValidEndpoint(str_ip.ToStdString()) && (vpn_ip.empty() || isValidEndpoint(vpn_ip)) && valid_access_code_length && invalid_access_code;
     m_button_manual_setup->Enable(enable_btns);
     m_button_ok->Enable(enable_btns);
 
