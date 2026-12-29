@@ -2,7 +2,7 @@
 
 BetterOrca is a Mac version of [OrcaSlicer with fine layers](https://github.com/I-changed-a-thing/OrcaSlicer), an experimental fork of [OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer).
 
-**Version 1.0**, based on OrcaSlicer 2.6.0-dev.
+**Version 1.1**, based on OrcaSlicer 2.6.0-dev.
 
 Fine layers print only the outside of a part in thin layers, for example 0.05 mm. The inside keeps thick, fast layers. Slopes, curves and small text look much smoother, without the print time of a fully fine print.
 
@@ -88,6 +88,8 @@ The window for connecting with an IP and access code remembers the last printer:
 The search button next to the IP field looks for Bambu printers on the local network. If there is more than one address to choose from, the field becomes a list with the saved address first.
 
 It also takes a **VPN address**, for printing while you are away. BetterOrca tries the local IP first and uses the VPN address when the printer does not answer there.
+
+With an AMS lite, the filaments on the **Prepare** page are arranged like its spools.
 
 ## Source and license
 
