@@ -406,7 +406,7 @@ else ()
         endif()
         set(MACOSX_BUNDLE_ICON_FILE Icon.icns)
         set(MACOSX_BUNDLE_BUNDLE_NAME "${SLIC3R_USER_DATA_NAME}")
-        set(MACOSX_BUNDLE_SHORT_VERSION_STRING ${SoftFever_VERSION})
+        set(MACOSX_BUNDLE_SHORT_VERSION_STRING "${BETTERORCA_VERSION}")
         # Sparkle orders updates by CFBundleVersion alone, so the version has to come
         # before the time: a patch of an older release, built later, must not outrank a
         # newer one. rank = major*10000 + minor*100 + patch (2.6.0 -> 20600), then a slot
