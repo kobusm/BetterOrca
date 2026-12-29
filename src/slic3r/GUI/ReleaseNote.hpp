@@ -8,8 +8,10 @@
 #include <wx/toplevel.h>
 #include "slic3r/GUI/Widgets/StateColor.hpp"
 #include <wx/webrequest.h>
+#include <ctime>
 #include <map>
 #include <memory>
+#include <optional>
 #include "slic3r/GUI/Widgets/TextInput.hpp"
 #include <wx/timer.h>
 #include "slic3r/GUI/BBLStatusBarSend.hpp"
@@ -39,6 +41,7 @@
 #include "GUI_Utils.hpp"
 #include "wxExtensions.hpp"
 #include "DeviceManager.hpp"
+#include "DeviceCore/DevLanSearch.h"
 #include "Widgets/Label.hpp"
 #include "Widgets/Button.hpp"
 #include "Widgets/LabeledCheckBox.hpp"
@@ -344,7 +347,9 @@ public:
     Label* m_tips_modelID{nullptr};
     Label* m_test_right_msg{ nullptr };
     Label* m_test_wrong_msg{ nullptr };
-    TextInput* m_input_ip{ nullptr };
+    ComboBox* m_input_ip{ nullptr }; // a plain field until a search finds several addresses
+    Button* m_button_search{ nullptr };
+    Label* m_search_msg{ nullptr };
     TextInput* m_input_access_code{ nullptr };
     Label* m_tips_vpn_ip{ nullptr };
     TextInput* m_input_vpn_ip{ nullptr };
@@ -369,6 +374,15 @@ public:
     std::unique_ptr<Worker> m_worker;
     std::map<std::string, std::string> m_models_map;// display_name -> model_id
 
+    // Search for printers on the network
+    wxTimer                       m_search_timer;
+    int                           m_search_seconds{0};
+    time_t                        m_search_started{0};
+    std::optional<BBLocalMachine> m_saved_printer; // the stored details the dialog opened with
+    std::vector<BBLocalMachine>   m_choices;       // the entries of the IP list
+    std::unique_ptr<DevLanListener> m_listener;    // only during a search
+    std::vector<BBLocalMachine>   m_heard;         // by m_listener, in the current search
+
     void switch_input_panel(int index);
     void on_cancel();
     void update_title(wxString title);
@@ -383,6 +397,13 @@ public:
     void post_update_test_msg(std::weak_ptr<InputIpAddressDialog> w, wxString text, bool beconnect);
     void workerThreadFunc(std::string str_ip, std::string str_access_code, std::string sn, std::string model_id, std::string name, std::string ca_file, std::string vpn_ip);
     void prefill(const BBLocalMachine& printer);
+    BBLocalMachine entered_printer() const;
+    void start_search();
+    void stop_search();
+    void on_search_tick();
+    void show_choices(std::vector<BBLocalMachine> choices);
+    void choose_printer(const BBLocalMachine& printer);
+    void set_search_msg(const wxString& msg);
     std::string entered_vpn_ip() const;
     bool is_bbl_agent() const;
     void init_cafile_input();

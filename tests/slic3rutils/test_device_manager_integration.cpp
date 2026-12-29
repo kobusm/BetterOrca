@@ -18,12 +18,14 @@
 
 #include <slic3r/GUI/DeviceCore/DevConfig.h>
 #include <slic3r/GUI/DeviceCore/DevLanAddress.h>
+#include <slic3r/GUI/DeviceCore/DevLanSearch.h>
 #include <slic3r/GUI/DeviceCore/DevManager.h>
 #include <slic3r/GUI/DeviceManager.hpp>
 #include <slic3r/GUI/Mcp/McpTools.hpp>
 #include <slic3r/GUI/Operations/Outcome.hpp>
 #include <slic3r/GUI/Operations/PrinterOps.hpp>
 #include <libslic3r/AppConfig.hpp>
+#include <libslic3r/Time.hpp>
 #include "catch2/catch_message.hpp"
 #include "slic3r/Utils/IPrinterAgent.hpp"
 #include "slic3r/Utils/CloudProvider.hpp"
@@ -33,11 +35,16 @@
 #include <slic3r/Utils/OrcaPrinterAgent.hpp>
 
 #include <boost/asio/io_context.hpp>
+#include <boost/asio/buffer.hpp>
+#include <boost/asio/ip/multicast.hpp>
 #include <boost/asio/ip/tcp.hpp>
+#include <boost/asio/ip/udp.hpp>
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include <memory>
+#include <thread>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -903,4 +910,141 @@ TEST_CASE("A printer's connection details outlive logging it out", "[DeviceManag
     MachineObject* printer = manager.insert_local_device(machine, "lan", "free", "", "12345678");
     REQUIRE(printer != nullptr);
     CHECK(printer->get_vpn_ip() == "100.64.0.5");
+}
+
+static BBLocalMachine lan_printer(const std::string& dev_id, const std::string& dev_ip, const std::string& access_code = {}, const std::string& vpn_ip = {})
+{
+    BBLocalMachine printer;
+    printer.dev_id       = dev_id;
+    printer.dev_name     = "Printer " + dev_id;
+    printer.dev_ip       = dev_ip;
+    printer.printer_type = "N2S";
+    printer.access_code  = access_code;
+    printer.vpn_ip       = vpn_ip;
+    return printer;
+}
+
+TEST_CASE("A search finds the Bambu printers that announced themselves since it started", "[DeviceManager][LanSearch][integration]")
+{
+    ScopedAppConfig app_config;
+    auto            agent = std::make_shared<TestPrinterAgent>(BBL_PRINTER_AGENT_ID);
+    NetworkAgent    network(nullptr, agent);
+    DeviceManager   manager(&network, false, &app_config.config);
+    const auto announce = [&manager](const std::string& dev_id, const std::string& dev_ip) {
+        manager.on_machine_alive(json{{"dev_name", "Printer " + dev_id}, {"dev_id", dev_id}, {"dev_ip", dev_ip}, {"dev_type", "N2S"},
+                                      {"dev_signal", "strong"}, {"connect_type", "lan"}, {"bind_state", "free"}}.dump());
+    };
+
+    const time_t started = Slic3r::Utils::get_current_time_utc();
+    CHECK(DevLanSearch::found_since(manager.get_local_machinelist(), started).empty());
+
+    announce("A", "192.0.2.10"); // its first announcement counts
+    announce("B", "192.0.2.9");
+    announce("OLD", "192.0.2.30");
+    announce("OTHER", "192.0.2.40");
+    manager.get_local_machine("OLD")->last_alive         = started - 1;
+    manager.get_local_machine("OTHER")->printer_agent_id = MOONRAKER_PRINTER_AGENT_ID;
+
+    const auto found = DevLanSearch::merge(DevLanSearch::found_since(manager.get_local_machinelist(), started), {});
+    REQUIRE(found.size() == 2);
+    CHECK(found[0].dev_ip == "192.0.2.9");
+    CHECK(found[1].dev_ip == "192.0.2.10");
+    CHECK(found[1].dev_id == "A");
+    CHECK(found[1].dev_name == "Printer A");
+
+    announce("OLD", "192.0.2.30");
+    CHECK(DevLanSearch::found_since(manager.get_local_machinelist(), started).size() == 3);
+}
+
+TEST_CASE("Found and heard printers become one list", "[LanSearch]")
+{
+    const BBLocalMachine a = lan_printer("A", "192.0.2.10"), moved = lan_printer("A", "192.0.2.11"), b = lan_printer("B", "192.0.2.9");
+    using List = std::vector<BBLocalMachine>;
+    CHECK(DevLanSearch::merge({a}, {b, moved}) == List{b, moved});
+    CHECK(DevLanSearch::merge({a, b}, {}, "A") == List{a});
+    CHECK(DevLanSearch::merge({}, {b}, "A").empty());
+}
+
+static std::string announcement(const std::string& location = "192.0.2.10", const std::string& nt = "urn:bambulab-com:device:3dprinter:1")
+{
+    // As an A1 sends it, including the line without a carriage return.
+    return "NOTIFY * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nServer: UPnP/1.0\r\nLocation: " + location + "\r\nNT: " + nt +
+           "\r\nUSN: A\r\nCache-Control: max-age=1800\r\nDevModel.bambu.com: N2S\r\nDevName.bambu.com: Printer A\n"
+           "DevSignal.bambu.com: -48\r\nDevConnect.bambu.com: lan\r\nDevBind.bambu.com: free\r\n\r\n";
+}
+
+TEST_CASE("Only a Bambu printer's announcement is read as a printer", "[LanSearch]")
+{
+    const auto printer = DevLanSearch::parse_announcement(announcement());
+    REQUIRE(printer);
+    CHECK(*printer == lan_printer("A", "192.0.2.10"));
+
+    CHECK_FALSE(DevLanSearch::parse_announcement(""));
+    CHECK_FALSE(DevLanSearch::parse_announcement("M-SEARCH * HTTP/1.1\r\n\r\n"));
+    CHECK_FALSE(DevLanSearch::parse_announcement(announcement("192.0.2.10", "upnp:rootdevice")));
+    CHECK_FALSE(DevLanSearch::parse_announcement(announcement("not an address")));
+}
+
+TEST_CASE("Printers are heard while another program listens at the same port", "[LanSearch]")
+{
+    using boost::asio::ip::udp;
+    boost::asio::io_context ioc;
+    udp::socket             sender(ioc, udp::endpoint(udp::v4(), 0));
+    // A port that was free a moment ago.
+    const unsigned short port = udp::socket(ioc, udp::endpoint(udp::v4(), 0)).local_endpoint().port();
+
+    DevLanListener other({port});
+    DevLanListener listener({port});
+    CHECK(listener.receive().empty());
+
+    // Sent as a multicast, which every listener gets, as for a printer's broadcast.
+    boost::system::error_code ec;
+    sender.set_option(boost::asio::ip::multicast::enable_loopback(true), ec);
+    sender.send_to(boost::asio::buffer(announcement()), udp::endpoint(boost::asio::ip::make_address("239.255.255.250"), port), 0, ec);
+    if (ec)
+        SKIP("no network for multicasts here");
+    for (DevLanListener* each : {&listener, &other}) {
+        std::vector<BBLocalMachine> heard;
+        for (int i = 0; i < 100 && heard.empty(); ++i) {
+            heard = each->receive();
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        REQUIRE(heard.size() == 1);
+        CHECK(heard[0] == lan_printer("A", "192.0.2.10"));
+    }
+}
+
+TEST_CASE("The saved address comes before the found ones and is not repeated", "[LanSearch]")
+{
+    const BBLocalMachine saved = lan_printer("A", "192.0.2.10", "12345678");
+    const BBLocalMachine a     = lan_printer("A", "192.0.2.10");
+    const BBLocalMachine moved = lan_printer("A", "192.0.2.11");
+    const BBLocalMachine b     = lan_printer("B", "192.0.2.9");
+    using List = std::vector<BBLocalMachine>;
+
+    CHECK(DevLanSearch::choices(saved, {b, a}) == List{saved, b});
+    CHECK(DevLanSearch::choices(saved, {moved}) == List{saved, moved});
+    CHECK(DevLanSearch::choices(saved, {}) == List{saved});
+    CHECK(DevLanSearch::choices(std::nullopt, {b, a}) == List{b, a});
+    CHECK(DevLanSearch::choices(lan_printer("A", ""), {b}) == List{b});
+}
+
+TEST_CASE("Choosing a found printer never shows another printer's access code", "[LanSearch]")
+{
+    const BBLocalMachine chosen = lan_printer("B", "192.0.2.9");
+
+    SECTION("details of another printer are dropped") {
+        CHECK(DevLanSearch::details_for(chosen, lan_printer("A", "192.0.2.10", "11111111", "100.64.0.1"), std::nullopt) == chosen);
+    }
+    SECTION("details stored for the chosen printer are filled in") {
+        CHECK(DevLanSearch::details_for(chosen, lan_printer("A", "192.0.2.10", "11111111", "100.64.0.1"),
+                                        lan_printer("B", "192.0.2.77", "22222222", "100.64.0.2")) ==
+              lan_printer("B", "192.0.2.9", "22222222", "100.64.0.2"));
+    }
+    SECTION("what was typed for this or a not yet known printer is kept") {
+        const std::string entered_id = GENERATE("", "B");
+        CHECK(DevLanSearch::details_for(chosen, lan_printer(entered_id, "", "33333333"),
+                                        lan_printer("B", "192.0.2.77", "22222222", "100.64.0.2")) ==
+              lan_printer("B", "192.0.2.9", "33333333", "100.64.0.2"));
+    }
 }

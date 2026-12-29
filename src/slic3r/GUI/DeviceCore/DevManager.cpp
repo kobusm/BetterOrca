@@ -523,6 +523,7 @@ namespace Slic3r
                 // device. Subsequent updates route through set_online_state(), so a known device
                 // still emits DeviceOnline/DeviceOffline when its reachability actually changes.
                 obj->m_is_online = true;
+                obj->last_alive  = Slic3r::Utils::get_current_time_utc();
 
                 //load access code
                 if (config) {

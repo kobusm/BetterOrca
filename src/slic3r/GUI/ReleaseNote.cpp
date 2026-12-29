@@ -43,6 +43,9 @@
 #include "slic3r/GUI/Widgets/AMSItem.hpp"
 #include "slic3r/GUI/Widgets/TextInput.hpp"
 #include "slic3r/GUI/DeviceCore/DevConfigUtil.h"
+#include "slic3r/GUI/DeviceCore/DevLanSearch.h"
+#include "libslic3r/Time.hpp"
+#include "slic3r/GUI/DeviceCore/DevManager.h"
 #include <memory>
 #include "slic3r/GUI/BBLStatusBarSend.hpp"
 #include <boost/bind/bind.hpp>
@@ -1476,6 +1479,26 @@ void ConfirmBeforeSendDialog::rescale()
 
 static void nop_deleter(InputIpAddressDialog*) {}
 
+namespace {
+// An editable list that looks like a plain text field while it is empty.
+class AddressInput : public ComboBox
+{
+public:
+    explicit AddressInput(wxWindow* parent)
+        : ComboBox(parent, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, 0, nullptr, CB_NO_DROP_ICON)
+    {
+        GetDropDown().SetUseContentWidth(true); // the entries also hold the printer's name
+    }
+
+protected:
+    void OnEdit() override
+    {
+        if (GetCount() > 0) // else it would show the arrow of a list
+            ComboBox::OnEdit();
+    }
+};
+} // namespace
+
 InputIpAddressDialog::InputIpAddressDialog(wxWindow *parent)
     : DPIDialog(static_cast<wxWindow *>(wxGetApp().mainframe),
                 wxID_ANY,
@@ -1529,35 +1552,52 @@ InputIpAddressDialog::InputIpAddressDialog(wxWindow *parent)
     auto m_input_area     = new wxBoxSizer(wxHORIZONTAL);
 
     m_tips_ip = new Label(ip_input_top_panel, _L("IP"));
-    m_tips_ip->SetMinSize(wxSize(FromDIP(168), -1));
-    m_tips_ip->SetMaxSize(wxSize(FromDIP(168), -1));
+    m_tips_ip->SetMinSize(wxSize(FromDIP(214), -1));
+    m_tips_ip->SetMaxSize(wxSize(FromDIP(214), -1));
 
-    m_input_ip = new TextInput(ip_input_top_panel, wxEmptyString, wxEmptyString);
+    m_input_ip = new AddressInput(ip_input_top_panel);
     m_input_ip->Bind(wxEVT_TEXT, &InputIpAddressDialog::on_text, this);
-    m_input_ip->SetMinSize(wxSize(FromDIP(168), FromDIP(28)));
-    m_input_ip->SetMaxSize(wxSize(FromDIP(168), FromDIP(28)));
+    m_input_ip->SetMinSize(wxSize(FromDIP(180), FromDIP(28)));
+    m_input_ip->SetMaxSize(wxSize(FromDIP(180), FromDIP(28)));
+    m_input_ip->Bind(wxEVT_COMBOBOX, [this](wxCommandEvent& e) {
+        if (e.GetInt() >= 0 && size_t(e.GetInt()) < m_choices.size())
+            choose_printer(BBLocalMachine(m_choices[e.GetInt()]));
+    });
+
+    m_button_search = new Button(ip_input_top_panel, "", "search", 0, 16);
+    m_button_search->SetMinSize(wxSize(FromDIP(28), FromDIP(28)));
+    m_button_search->SetMaxSize(wxSize(FromDIP(28), FromDIP(28)));
+    m_button_search->SetToolTip(_L("Search for printers on the network"));
+    m_button_search->SetName(_L("Search for printers on the network"));
+    m_button_search->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { start_search(); });
+    m_search_timer.Bind(wxEVT_TIMER, [this](wxTimerEvent&) { on_search_tick(); });
 
     m_tips_access_code = new Label(ip_input_top_panel, _L("Access Code"));
-    m_tips_access_code->SetMinSize(wxSize(FromDIP(168), -1));
-    m_tips_access_code->SetMaxSize(wxSize(FromDIP(168), -1));
+    m_tips_access_code->SetMinSize(wxSize(FromDIP(122), -1));
+    m_tips_access_code->SetMaxSize(wxSize(FromDIP(122), -1));
 
     m_input_access_code = new TextInput(ip_input_top_panel, wxEmptyString, wxEmptyString);
     m_input_access_code->SetName(Mcp::kSecretField);
     m_input_access_code->Bind(wxEVT_TEXT, &InputIpAddressDialog::on_text, this);
-    m_input_access_code->SetMinSize(wxSize(FromDIP(168), FromDIP(28)));
-    m_input_access_code->SetMaxSize(wxSize(FromDIP(168), FromDIP(28)));
+    m_input_access_code->SetMinSize(wxSize(FromDIP(122), FromDIP(28)));
+    m_input_access_code->SetMaxSize(wxSize(FromDIP(122), FromDIP(28)));
 
     m_input_tip_area->Add(m_tips_ip, 0, wxALIGN_CENTER, 0);
     m_input_tip_area->Add(0, 0, 0, wxLEFT, FromDIP(20));
     m_input_tip_area->Add(m_tips_access_code, 0, wxALIGN_CENTER, 0);
 
     m_input_area->Add(m_input_ip, 0, wxALIGN_CENTER, 0);
+    m_input_area->Add(m_button_search, 0, wxLEFT | wxALIGN_CENTER | wxRESERVE_SPACE_EVEN_IF_HIDDEN, FromDIP(6));
     m_input_area->Add(0, 0, 0, wxLEFT, FromDIP(20));
     m_input_area->Add(m_input_access_code, 0, wxALIGN_CENTER, 0);
 
     m_input_top_sizer->Add(m_input_tip_area, 0, wxRIGHT | wxEXPAND, FromDIP(18));
     m_input_top_sizer->Add(0, 0, 0, wxTOP, FromDIP(4));
     m_input_top_sizer->Add(m_input_area, 0, wxRIGHT | wxEXPAND, FromDIP(18));
+
+    m_search_msg = new Label(ip_input_top_panel, wxEmptyString);
+    m_search_msg->Hide();
+    m_input_top_sizer->Add(m_search_msg, 0, wxTOP | wxEXPAND, FromDIP(4));
 
     m_tips_vpn_ip  = new Label(ip_input_top_panel, _L("VPN address (optional)"));
     m_input_vpn_ip = new TextInput(ip_input_top_panel, wxEmptyString, wxEmptyString);
@@ -1806,6 +1846,7 @@ InputIpAddressDialog::InputIpAddressDialog(wxWindow *parent)
         EndModal(wxID_YES);
     });
     Bind(wxEVT_CLOSE_WINDOW, [this](auto& e) {
+        stop_search();
         on_cancel();
         closeTimer->Stop();
     });
@@ -1813,6 +1854,7 @@ InputIpAddressDialog::InputIpAddressDialog(wxWindow *parent)
     Bind(EVT_UPDATE_TEXT_MSG, &InputIpAddressDialog::update_test_msg_event, this);
     Bind(EVT_CHECK_IP_ADDRESS_LAYOUT, [this](auto& e) {
         int mode = e.GetInt();
+        stop_search();
         update_test_msg(wxEmptyString, true);
         switch_input_panel(mode);
         wxCommandEvent dummy;
@@ -1823,8 +1865,10 @@ InputIpAddressDialog::InputIpAddressDialog(wxWindow *parent)
 
     // Without a printer of its own the dialog starts from the one last connected to.
     if (is_bbl_agent() && wxGetApp().app_config)
-        if (const auto printer = wxGetApp().app_config->remembered_lan_printer())
+        if (const auto printer = wxGetApp().app_config->remembered_lan_printer()) {
+            m_saved_printer = printer;
             prefill(*printer);
+        }
 }
 
 void InputIpAddressDialog::prefill(const BBLocalMachine& printer)
@@ -1841,6 +1885,123 @@ void InputIpAddressDialog::prefill(const BBLocalMachine& printer)
 
     wxCommandEvent dummy;
     on_text(dummy); // same button state as after user input
+}
+
+BBLocalMachine InputIpAddressDialog::entered_printer() const
+{
+    BBLocalMachine printer;
+    printer.dev_id      = into_u8(m_input_sn->GetTextCtrl()->GetValue().Strip(wxString::both).Upper());
+    printer.access_code = into_u8(m_input_access_code->GetTextCtrl()->GetValue());
+    printer.vpn_ip      = entered_vpn_ip();
+    printer.ca_file     = into_u8(m_input_cafile->GetValue().Strip(wxString::both));
+    return printer;
+}
+
+// Printers announce themselves on the local network, so searching means waiting for the announcements.
+void InputIpAddressDialog::start_search()
+{
+    if (m_search_timer.IsRunning())
+        return;
+    m_search_started = Slic3r::Utils::get_current_time_utc();
+    m_search_seconds = 0;
+    m_heard.clear();
+    m_listener = std::make_unique<DevLanListener>();
+    show_choices({});
+    m_button_search->Enable(false);
+    set_search_msg(_L("Searching for printers on the network..."));
+    m_search_timer.Start(1000);
+}
+
+void InputIpAddressDialog::stop_search()
+{
+    if (!m_search_timer.IsRunning())
+        return;
+    m_search_timer.Stop();
+    m_listener.reset();
+    m_button_search->Enable(true);
+    set_search_msg(wxEmptyString);
+}
+
+void InputIpAddressDialog::on_search_tick()
+{
+    DeviceManager* dev = wxGetApp().getDeviceManager();
+    if (!dev) {
+        stop_search();
+        return;
+    }
+    // Without a serial number to enter, the dialog is about the address of one printer.
+    const std::string only_dev_id = !m_need_input_sn && m_obj ? m_obj->get_dev_id() : std::string();
+    for (BBLocalMachine& printer : m_listener->receive())
+        m_heard.push_back(std::move(printer));
+    m_heard          = DevLanSearch::merge({}, m_heard);
+    const auto found = DevLanSearch::merge(DevLanSearch::found_since(dev->get_local_machinelist(), m_search_started), m_heard, only_dev_id);
+    const auto choices = DevLanSearch::choices(m_saved_printer, found);
+    show_choices(choices);
+
+    if (++m_search_seconds < DevLanSearch::SEARCH_SECONDS)
+        return;
+    stop_search();
+    if (found.empty()) {
+        wxString msg = _L("No printers found. Check that the printer is on and in the same network as this computer. Printers can't be found through a VPN.");
+#ifdef __APPLE__
+        // Without this permission macOS drops the announcements without telling the app.
+        msg += " " + _L("Also check that this app is allowed in System Settings > Privacy & Security > Local Network.");
+#endif
+        set_search_msg(msg);
+    } else if (choices.size() > 1)
+        set_search_msg(_L("Choose the printer from the list in the IP field."));
+    else {
+        choose_printer(found.front());
+        set_search_msg(wxString::Format(_L("Found %s."), from_u8(found.front().dev_name)));
+    }
+}
+
+// The IP field becomes a list only when there is something to choose from.
+void InputIpAddressDialog::show_choices(std::vector<BBLocalMachine> choices)
+{
+    if (choices.size() < 2)
+        choices.clear();
+    if (choices == m_choices)
+        return;
+    m_choices = std::move(choices);
+
+    m_input_ip->CloseDropdown();
+    m_input_ip->Clear();
+    for (size_t i = 0; i < m_choices.size(); ++i) {
+        const BBLocalMachine& printer = m_choices[i];
+        wxString text = from_u8(printer.dev_ip);
+        if (!printer.dev_name.empty())
+            text += "  " + from_u8(printer.dev_name);
+        if (i == 0 && m_saved_printer && !m_saved_printer->dev_ip.empty())
+            text += " " + _L("(saved)");
+        m_input_ip->Append(text);
+    }
+    m_input_ip->SetIcon(m_choices.empty() ? wxString() : wxString("drop_down"));
+}
+
+void InputIpAddressDialog::choose_printer(const BBLocalMachine& printer)
+{
+    std::optional<BBLocalMachine> known;
+    if (wxGetApp().app_config)
+        known = wxGetApp().app_config->remembered_lan_printer(printer.dev_id);
+    if (DeviceManager* dev = wxGetApp().getDeviceManager(); dev && (!known || known->access_code.empty()))
+        if (MachineObject* obj = dev->get_local_machine(printer.dev_id)) {
+            if (!known)
+                known.emplace();
+            known->access_code = obj->get_access_code();
+        }
+    prefill(DevLanSearch::details_for(printer, entered_printer(), known));
+}
+
+void InputIpAddressDialog::set_search_msg(const wxString& msg)
+{
+    m_search_msg->SetLabel(msg);
+    m_search_msg->Wrap(FromDIP(352));
+    m_search_msg->Show(!msg.empty());
+    ip_input_top_panel->Layout();
+    ip_input_top_panel->Fit();
+    Layout();
+    Fit();
 }
 
 std::string InputIpAddressDialog::entered_vpn_ip() const
@@ -1900,6 +2061,7 @@ void InputIpAddressDialog::set_machine_obj(MachineObject* obj)
     if (printer.access_code.empty() && is_bbl_agent() && wxGetApp().app_config)
         if (const auto remembered = wxGetApp().app_config->remembered_lan_printer(printer.dev_id))
             printer.access_code = remembered->access_code;
+    m_saved_printer = printer;
     prefill(printer);
     init_cafile_input(); // m_obj may use another agent than the current one
 
@@ -1977,6 +2139,7 @@ bool InputIpAddressDialog::isValidEndpoint(std::string endpoint)
 
 void InputIpAddressDialog::on_ok(wxMouseEvent& evt)
 {
+    stop_search();
     if (!m_need_input_sn) {
         on_send_retry();
         return;
@@ -2036,7 +2199,7 @@ void InputIpAddressDialog::init_cafile_input()
     m_cafile_hint->SetLabel(editable ? _L("HTTPS CA file is optional. It is only needed if you use HTTPS with a self-signed certificate.") :
                                        _L("This system uses HTTPS certificates from the system Certificate Store or Keychain. To use a custom CA file, import it there."));
     m_cafile_hint->Wrap(FromDIP(352));
-    for (wxWindow* window : std::initializer_list<wxWindow*>{m_tips_vpn_ip, m_input_vpn_ip, m_vpn_ip_hint})
+    for (wxWindow* window : std::initializer_list<wxWindow*>{m_button_search, m_tips_vpn_ip, m_input_vpn_ip, m_vpn_ip_hint})
         window->Show(bbl_agent);
 
     wxString ca_file;
@@ -2354,6 +2517,8 @@ InputIpAddressDialog::~InputIpAddressDialog()
 void InputIpAddressDialog::on_dpi_changed(const wxRect& suggested_rect)
 {
     m_button_cafile->Rescale();
+    m_button_search->Rescale();
+    m_input_ip->Rescale();
 }
 
 

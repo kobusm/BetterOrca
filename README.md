@@ -85,6 +85,8 @@ Bambu's network plug-in can refuse print jobs from this app with error `-26`. Th
 
 The window for connecting with an IP and access code remembers the last printer: its address, serial number, model and access code, even after you log it out. They are stored unencrypted in the settings folder.
 
+The search button next to the IP field looks for Bambu printers on the local network. If there is more than one address to choose from, the field becomes a list with the saved address first.
+
 It also takes a **VPN address**, for printing while you are away. BetterOrca tries the local IP first and uses the VPN address when the printer does not answer there.
 
 ## Source and license
