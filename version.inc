@@ -12,7 +12,7 @@ set(SLIC3R_USER_DATA_NAME "BetterOrca")
 set(ORCA_MACOS_BUNDLE_IDENTIFIER "com.marneweck.BetterOrca")
 # The version of the Mac app itself, which Finder shows. SoftFever_VERSION stays the
 # OrcaSlicer version it is based on, since project files and profiles are checked against it.
-set(BETTERORCA_VERSION "1.1.1")
+set(BETTERORCA_VERSION "1.1.2")
 else()
 set(SLIC3R_USER_DATA_NAME "${SLIC3R_APP_KEY}")
 endif()
