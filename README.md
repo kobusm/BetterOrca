@@ -2,7 +2,7 @@
 
 BetterOrca is a Mac version of [OrcaSlicer with fine layers](https://github.com/I-changed-a-thing/OrcaSlicer), an experimental fork of [OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer).
 
-**Version 1.1**, based on OrcaSlicer 2.6.0-dev.
+**Version 1.1.1**, based on OrcaSlicer 2.6.0-dev.
 
 Fine layers print only the outside of a part in thin layers, for example 0.05 mm. The inside keeps thick, fast layers. Slopes, curves and small text look much smoother, without the print time of a fully fine print.
 
