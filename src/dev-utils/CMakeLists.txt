@@ -1,3 +1,5 @@
+# CMake takes MacOSXBundleInfo.plist.in from here, so that these programs do not pass for the app on macOS.
+list(PREPEND CMAKE_MODULE_PATH "${CMAKE_SOURCE_DIR}/cmake/helper-app")
 
 option(SLIC3R_ENC_CHECK "Verify encoding of source files" 1)
 

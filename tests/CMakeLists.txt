@@ -1,5 +1,8 @@
 # Add individual tests as executables in separate directories at the bottom of this file
 
+# CMake takes MacOSXBundleInfo.plist.in from here, so that these programs do not pass for the app on macOS.
+list(PREPEND CMAKE_MODULE_PATH "${CMAKE_SOURCE_DIR}/cmake/helper-app")
+
 add_subdirectory(catch2)
 
 # The top-level project defines _UNICODE globally, which makes Catch2's bundled

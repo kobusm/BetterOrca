@@ -7,6 +7,9 @@ project(hints)
 # 2. An executable for the HintsToPot utility
 
 # Create the utility executable
+# CMake takes MacOSXBundleInfo.plist.in from here, so that these programs do not pass for the app on macOS.
+list(PREPEND CMAKE_MODULE_PATH "${CMAKE_SOURCE_DIR}/cmake/helper-app")
+
 add_executable(hintsToPot
     HintsToPot.cpp)
 
