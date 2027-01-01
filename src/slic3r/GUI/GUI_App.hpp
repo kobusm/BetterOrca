@@ -861,6 +861,8 @@ public:
     // wxWidgets override to get an event on open files.
     void            MacOpenFiles(const wxArrayString &fileNames) override;
     void            MacOpenURL(const wxString& url) override;
+    // Selects the printer that was disconnected before sleep again, once the network reaches it.
+    void            reconnect_after_sleep();
 #endif /* __APPLE */
 
     Sidebar&             sidebar();

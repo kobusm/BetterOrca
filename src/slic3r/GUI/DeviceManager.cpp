@@ -2872,6 +2872,12 @@ int MachineObject::disconnect()
     return -1;
 }
 
+void MachineObject::set_connection_lost()
+{
+    last_update_time = std::chrono::system_clock::now() - std::chrono::milliseconds(static_cast<int>(DISCONNECT_TIMEOUT) + 1);
+    set_online_state(false);
+}
+
 bool MachineObject::is_connected()
 {
     std::chrono::system_clock::time_point curr_time = std::chrono::system_clock::now();

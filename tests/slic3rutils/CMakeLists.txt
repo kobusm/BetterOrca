@@ -4,6 +4,7 @@ add_executable(${_TEST_NAME}_tests
     mcp_test_utils.hpp
     test_bambu_filament_ids.cpp
     test_bbl_cert_dir.cpp
+    test_bbl_lan_link.cpp
     test_bed_exclusion_fields.cpp
     test_cloud_delete_queue.cpp
     test_config_value_formatter.cpp

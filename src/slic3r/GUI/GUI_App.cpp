@@ -9,6 +9,8 @@
 #include "GUI_App.hpp"
 #ifdef __APPLE__
 #include "MacUpdater.hpp"
+#include "SleepWatcherMac.h"
+#include "DeviceCore/DevLanAddress.h"
 #endif
 #include "BBLTopbar.hpp"
 #include "Shortcuts.hpp"
@@ -1265,6 +1267,34 @@ GLShaderProgram* GUI_App::get_current_shader() { return m_opengl_mgr->get_curren
 bool GUI_App::is_gl_version_greater_or_equal_to(unsigned int major, unsigned int minor) const { return m_opengl_mgr->get_gl_info().is_version_greater_or_equal_to(major, minor); }
 bool GUI_App::is_glsl_version_greater_or_equal_to(unsigned int major, unsigned int minor) const { return m_opengl_mgr->get_gl_info().is_glsl_version_greater_or_equal_to(major, minor); }
 
+#ifdef __APPLE__
+void GUI_App::reconnect_after_sleep()
+{
+    if (is_closing() || !m_device_manager)
+        return;
+    const MachineObject* obj = m_device_manager->get_machine_before_sleep();
+    if (!obj)
+        return;
+
+    // Right after waking there is often no network yet, and the plug-in reports that as an error. So wait
+    // until the printer answers; if it does not, it is left disconnected without a message.
+    std::thread([dev_id = obj->get_dev_id(), local = obj->get_dev_ip(), vpn = obj->get_vpn_ip()] {
+        const auto until = std::chrono::steady_clock::now() + std::chrono::minutes(1);
+        while (!DevLanAddress::is_reachable(local) && (vpn.empty() || !DevLanAddress::is_reachable(vpn))) {
+            if (!wxTheApp || wxGetApp().is_closing() || std::chrono::steady_clock::now() > until)
+                return;
+            std::this_thread::sleep_for(std::chrono::seconds(1));
+        }
+        if (!wxTheApp || wxGetApp().is_closing())
+            return;
+        wxGetApp().CallAfter([dev_id] {
+            if (!wxGetApp().is_closing() && wxGetApp().getDeviceManager())
+                wxGetApp().getDeviceManager()->resume_after_sleep(dev_id);
+        });
+    }).detach();
+}
+#endif
+
 void GUI_App::shutdown()
 {
     BOOST_LOG_TRIVIAL(info) << "GUI_App::shutdown enter";
@@ -2460,11 +2490,14 @@ void GUI_App::init_networking_callbacks()
 
                                 obj->set_online_state(false);
                             } else if (state == ConnectStatus::ConnectStatusLost) {
-                                m_device_manager->set_selected_machine("");
+                                // Bambu's plug-in reconnects by itself, and crashes when it is disconnected
+                                // meanwhile (see BBLLanLink). So the printer stays selected, shown as offline.
+                                if (!obj->belongs_to_bbl_agent())
+                                    m_device_manager->set_selected_machine("");
                                 event.SetInt(-1);
                                 BOOST_LOG_TRIVIAL(info) << "set_on_local_connect_fn: state = lost";
 
-                                obj->set_online_state(false);
+                                obj->set_connection_lost();
                             } else {
                                 event.SetInt(-1);
                                 BOOST_LOG_TRIVIAL(info) << "set_on_local_connect_fn: state = " << state;
@@ -3968,6 +4001,10 @@ bool GUI_App::on_init_inner()
 
 #ifdef __APPLE__
    other_instance_message_handler()->bring_instance_forward();
+   watch_system_sleep([this] {
+       if (!is_closing() && m_device_manager)
+           m_device_manager->prepare_for_sleep();
+   }, [this] { reconnect_after_sleep(); });
 #endif //__APPLE__
 
     Bind(EVT_HTTP_ERROR, &GUI_App::on_http_error, this);

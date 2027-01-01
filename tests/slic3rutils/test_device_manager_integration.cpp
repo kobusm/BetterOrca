@@ -19,6 +19,7 @@
 #include <slic3r/GUI/DeviceCore/DevConfig.h>
 #include <slic3r/GUI/DeviceCore/DevLanAddress.h>
 #include <slic3r/GUI/DeviceCore/DevLanSearch.h>
+#include <slic3r/GUI/DeviceCore/DevSleep.h>
 #include <slic3r/GUI/DeviceCore/DevManager.h>
 #include <slic3r/GUI/DeviceManager.hpp>
 #include <slic3r/GUI/Mcp/McpTools.hpp>
@@ -101,7 +102,6 @@ public:
         connected_host    = params.host;
         return 0;
     }
-
     int set_user_selected_machine(std::string dev_id) override
     {
         ++selections;
@@ -870,6 +870,36 @@ TEST_CASE("A Bambu printer connects through its VPN address only when the local 
     printer.set_dev_ip("192.0.2.20");
     CHECK(printer.get_active_ip() == (at_home ? "192.0.2.20" : vpn));
     CHECK(printer.get_vpn_ip() == vpn);
+}
+
+TEST_CASE("Only a connected Bambu LAN printer is disconnected before sleep", "[DeviceManager][Sleep]")
+{
+    const auto [agent_id, connection, connecting, disconnect] = GENERATE(table<std::string, std::string, bool, bool>({
+        {BBL_PRINTER_AGENT_ID, "lan", false, true},
+        {BBL_PRINTER_AGENT_ID, "lan", true, false},
+        {BBL_PRINTER_AGENT_ID, "cloud", false, false},
+        {"integration-agent", "lan", false, false},
+    }));
+    CAPTURE(agent_id, connection, connecting);
+    auto          agent = std::make_shared<TestPrinterAgent>(agent_id);
+    NetworkAgent  network(nullptr, agent);
+    MachineObject printer(nullptr, &network, "Test printer", "SERIAL-0123", "192.0.2.10");
+    printer.printer_agent_id    = agent_id;
+    printer.dev_connection_type = connection;
+    printer.set_lan_mode_connection_state(connecting);
+    CHECK(should_disconnect_before_sleep(printer) == disconnect);
+}
+
+TEST_CASE("A printer whose connection dropped is shown as disconnected at once", "[DeviceManager][Sleep]")
+{
+    auto          agent = std::make_shared<TestPrinterAgent>(BBL_PRINTER_AGENT_ID);
+    NetworkAgent  network(nullptr, agent);
+    MachineObject printer(nullptr, &network, "Test printer", "SERIAL-0123", "192.0.2.10");
+    printer.dev_connection_type = "lan";
+    printer.reset_update_time();
+    REQUIRE(printer.is_connected());
+    printer.set_connection_lost();
+    CHECK_FALSE(printer.is_connected());
 }
 
 TEST_CASE("A printer's connection details outlive logging it out", "[DeviceManager][integration]")

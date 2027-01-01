@@ -718,9 +718,11 @@ public:
     // With a VPN address set, first checks in the background which address answers, then connects.
     int connect();
     int disconnect();
+    bool belongs_to_bbl_agent() const;
+    // The connection dropped: stop showing the printer as connected at once, not after DISCONNECT_TIMEOUT.
+    void set_connection_lost();
 private:
     int  connect_to(const std::string& address);
-    bool belongs_to_bbl_agent() const;
 public:
 
     json_diff print_json;

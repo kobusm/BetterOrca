@@ -37,6 +37,7 @@ private:
     std::mutex listMutex;
     bool m_restore_last_machine{ false };                       /* see restore_last_machine() */
     std::chrono::steady_clock::time_point m_lan_connect_started; /* the selected LAN machine's last connect */
+    std::string m_machine_before_sleep;                         /* dev_id, see prepare_for_sleep() */
     std::string selected_machine;                               /* dev_id */
     std::string local_selected_machine;                         /* dev_id */
     std::map<std::string, MachineObject*> localMachineList;     /* dev_id -> MachineObject*, localMachine SSDP   */
@@ -57,6 +58,13 @@ public:
 
     MachineObject* get_selected_machine();
     bool set_selected_machine(std::string dev_id);
+
+    // A connection that drops while the computer sleeps crashes Bambu's network plug-in (see BBLLanLink), so
+    // a Bambu LAN printer is disconnected before, and selected again with resume_after_sleep().
+    void prepare_for_sleep();
+    // The printer to connect again after sleeping, or null. Any other selection drops it.
+    MachineObject* get_machine_before_sleep();
+    void resume_after_sleep(const std::string& dev_id);
 
     // why: clears stale sidebar sync-status / AMS visuals. Public so the printer-agent
     // swap path can reuse it instead of duplicating the two sidebar calls.

@@ -956,6 +956,8 @@ set(SLIC3R_GUI_SOURCES
     Utils/Moonraker.hpp
     Utils/BBLCloudServiceAgent.cpp
     Utils/BBLCloudServiceAgent.hpp
+    Utils/BBLLanLink.cpp
+    Utils/BBLLanLink.hpp
     Utils/BBLPrinterAgent.cpp
     Utils/BBLPrinterAgent.hpp
     Utils/BBLNetworkPlugin.cpp
@@ -1063,6 +1065,8 @@ if (APPLE)
             GUI/DeepLinkHandlerMac.mm
             GUI/DeepLinkHandlerMac.h
             GUI/GUI_UtilsMac.mm
+            GUI/SleepWatcherMac.h
+            GUI/SleepWatcherMac.mm
             GUI/MacIME.mm
             GUI/MacIME.hpp
             GUI/Mcp/ScreenCapture_mac.mm

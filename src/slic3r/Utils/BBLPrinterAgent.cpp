@@ -1,4 +1,5 @@
 #include "BBLPrinterAgent.hpp"
+#include "BBLLanLink.hpp"
 #include "BBLNetworkPlugin.hpp"
 #include "IPrinterAgent.hpp"
 #include "NetworkAgentFactory.hpp"
@@ -35,6 +36,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <thread>
 #include <utility>
 #include <vector>
 using json = nlohmann::json;
@@ -336,6 +338,52 @@ int BBLPrinterAgent::send_message(std::string dev_id, std::string json_str, int 
     return -1;
 }
 
+// The plug-in's one LAN connection. It belongs to the plug-in's agent, not to a BBLPrinterAgent, which
+// comes and goes with the selected preset.
+static std::shared_ptr<BBLLanLink> lan_link()
+{
+    static std::mutex                  mutex;
+    static std::shared_ptr<BBLLanLink> link;
+    static void*                       link_agent = nullptr;
+
+    void* const                 agent = BBLNetworkPlugin::instance().get_agent();
+    std::lock_guard<std::mutex> lock(mutex);
+    if (link && link_agent == agent)
+        return link;
+
+    BBLLanLink::Hooks hooks;
+    hooks.connect = [](const BBLLanLink::Target& target) {
+        auto& plugin = BBLNetworkPlugin::instance();
+        auto  func   = plugin.get_connect_printer();
+        return func && plugin.get_agent() ?
+            func(plugin.get_agent(), target.dev_id, target.host, target.username, target.password, target.use_ssl) : -1;
+    };
+    hooks.disconnect = [] {
+        auto& plugin = BBLNetworkPlugin::instance();
+        auto  func   = plugin.get_disconnect_printer();
+        return func && plugin.get_agent() ? func(plugin.get_agent()) : -1;
+    };
+    hooks.post = [](std::chrono::milliseconds delay, std::function<void()> fn) {
+        const auto on_main = [fn = std::move(fn)] {
+            if (wxTheApp && !GUI::wxGetApp().is_closing())
+                GUI::wxGetApp().CallAfter([fn] {
+                    if (!GUI::wxGetApp().is_closing())
+                        fn();
+                });
+        };
+        if (delay == std::chrono::milliseconds::zero())
+            on_main();
+        else
+            std::thread([delay, on_main] {
+                std::this_thread::sleep_for(delay);
+                on_main();
+            }).detach();
+    };
+    link       = std::make_shared<BBLLanLink>(std::move(hooks));
+    link_agent = agent;
+    return link;
+}
+
 int BBLPrinterAgent::connect_printer(const PrinterConnectionParams& params)
 {
     auto& plugin = BBLNetworkPlugin::instance();
@@ -353,7 +401,7 @@ int BBLPrinterAgent::connect_printer(const PrinterConnectionParams& params)
 #endif
     if (func && agent) {
         trust_ca_file(params.dev_id, params.ca_file);
-        return func(agent, params.dev_id, params.host, params.username, params.password, use_ssl_for_mqtt);
+        return lan_link()->connect({params.dev_id, params.host, params.username, params.password, use_ssl_for_mqtt});
     }
     return -1;
 }
@@ -409,7 +457,7 @@ int BBLPrinterAgent::disconnect_printer()
     auto agent = plugin.get_agent();
     auto func = plugin.get_disconnect_printer();
     if (func && agent) {
-        return func(agent);
+        return lan_link()->disconnect();
     }
     return -1;
 }
@@ -781,7 +829,10 @@ int BBLPrinterAgent::set_on_local_connect_fn(OnLocalConnectedFn fn)
     auto agent = plugin.get_agent();
     auto func = plugin.get_set_on_local_connect_fn();
     if (func && agent) {
-        return func(agent, fn);
+        // Also without an fn: the link has to follow the connection while another printer agent is in use.
+        auto link = lan_link();
+        link->set_result_fn(std::move(fn));
+        return func(agent, [link](int state, std::string dev_id, std::string msg) { link->on_result(state, dev_id, msg); });
     }
     return -1;
 }

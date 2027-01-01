@@ -1,4 +1,5 @@
 #include "DevManager.h"
+#include "DevSleep.h"
 #include "libslic3r/Utils.hpp"
 #include <boost/log/trivial.hpp>
 #include <mutex>
@@ -745,6 +746,8 @@ namespace Slic3r
     bool DeviceManager::set_selected_machine(std::string dev_id)
     {
         m_restore_last_machine = false; // any selection settles a pending restore_last_machine()
+        if (!dev_id.empty())
+            m_machine_before_sleep.clear();
         BOOST_LOG_TRIVIAL(info) << "set_selected_machine=" << dev_id
             << " cur_selected=" << selected_machine;
         auto my_machine_list = get_my_machine_list(get_current_printer_agent_id());
@@ -876,6 +879,37 @@ namespace Slic3r
         BOOST_LOG_TRIVIAL(trace) << "Orca diagnostic: DeviceManager selection complete selected_machine="
                                 << selected_machine;
         return true;
+    }
+
+    bool should_disconnect_before_sleep(MachineObject& machine)
+    {
+        return machine.connection_type() == "lan" && machine.belongs_to_bbl_agent() && !machine.get_lan_mode_connection_state();
+    }
+
+    void DeviceManager::prepare_for_sleep()
+    {
+        MachineObject* obj = get_selected_machine();
+        if (!obj || !should_disconnect_before_sleep(*obj))
+            return;
+
+        const std::string dev_id = obj->get_dev_id();
+        BOOST_LOG_TRIVIAL(info) << "disconnecting the LAN printer before sleep, dev_id=" << dev_id;
+        set_selected_machine("");
+        obj->set_connection_lost();
+        record_user_last_machine(dev_id); // still the one to connect to when the app is started next
+        m_machine_before_sleep = dev_id;
+    }
+
+    MachineObject* DeviceManager::get_machine_before_sleep()
+    {
+        return m_machine_before_sleep.empty() || !selected_machine.empty() ? nullptr : get_my_machine(m_machine_before_sleep);
+    }
+
+    void DeviceManager::resume_after_sleep(const std::string& dev_id)
+    {
+        const MachineObject* obj = get_machine_before_sleep();
+        if (obj && obj->get_dev_id() == dev_id)
+            set_selected_machine(dev_id);
     }
 
     MachineObject* DeviceManager::get_selected_machine()
