@@ -1144,6 +1144,8 @@ add_custom_target(git_commit_hash_header
         -P "${CMAKE_CURRENT_LIST_DIR}/GitCommitHash.cmake"
     COMMENT "Resolving the git commit hash")
 add_dependencies(libslic3r_gui git_commit_hash_header)
+# Only this file knows the fork's version, so a new one does not rebuild everything.
+set_property(SOURCE GUI/BuildCommit.cpp APPEND PROPERTY COMPILE_DEFINITIONS BETTERORCA_VERSION="${BETTERORCA_VERSION}")
 
 if(APPLE AND CMAKE_VERSION VERSION_GREATER_EQUAL "4.0")
     set(_opengl_link_lib "")
