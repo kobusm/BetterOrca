@@ -13,6 +13,10 @@ if(MSVC)
     target_compile_definitions(Catch2WithMain PRIVATE DO_NOT_USE_WMAIN)
 endif()
 
+if(APPLE)
+    target_sources(Catch2WithMain INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/refuse_app_launch.cpp)
+endif()
+
 set(TEST_DATA_DIR ${CMAKE_CURRENT_SOURCE_DIR}/data)
 file(TO_NATIVE_PATH "${TEST_DATA_DIR}" TEST_DATA_DIR)
 
