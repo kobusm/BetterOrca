@@ -994,7 +994,10 @@ public:
     // ..._02.08.01.53.dylib) to the AA.BB.CC series form, with no re-download. Runs at startup
     // before the plug-in is loaded.
     void            migrate_network_plugin_config();
+    // False also when the configured version needs a restart: ask network_plugin_needs_restart() first.
     bool            hot_reload_network_plugin();
+    // Whether the configured plug-in version can't be loaded without a restart, which the user is then told.
+    bool            network_plugin_needs_restart(wxWindow* parent);
     bool            install_network_plugin_from_ota(bool& had_cache);
     std::string     get_latest_network_version() const;
     bool            has_network_update_available() const;

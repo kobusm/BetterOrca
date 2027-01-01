@@ -15168,6 +15168,8 @@ void Plater::priv::update_plugin_when_launch(wxCommandEvent &event)
         if (wxGetApp().install_network_plugin_from_ota(had_cache)) {
             notification_manager->close_notification_of_type(NotificationType::BBLPluginUpdateAvailable);
             app_config->set("update_network_plugin", "false");
+            if (wxGetApp().network_plugin_needs_restart(wxGetApp().mainframe))
+                return;
             if (wxGetApp().hot_reload_network_plugin()) {
                 MessageDialog dlg_ok(wxGetApp().mainframe, _L("Network plug-in switched successfully."), _L("Success"), wxOK | wxICON_INFORMATION);
                 dlg_ok.ShowModal();

@@ -1784,6 +1784,8 @@ wxBoxSizer *PreferencesDialog::create_item_network_plugin_version(wxString title
             app_config->set_network_plugin_version(new_version);
             app_config->save();
             BOOST_LOG_TRIVIAL(info) << "Version " << new_version << " already exists on disk, triggering hot reload";
+            if (wxGetApp().network_plugin_needs_restart(this))
+                return; // the choice is saved, so the combo keeps showing it
             // Claim success only once the series that actually loaded is the one requested - the
             // loaded plug-in reports its full build (02.08.01.53) while the requested identity is
             // the series (02.08.01), so compare series, not the raw string.
@@ -1822,6 +1824,8 @@ wxBoxSizer *PreferencesDialog::create_item_network_plugin_version(wxString title
     reload_btn->SetStyle(ButtonStyle::Regular, ButtonType::Icon);
     reload_btn->SetToolTip(_L("Reload the network plug-in without restarting the application"));
     reload_btn->Bind(wxEVT_BUTTON, [this](auto& e) {
+        if (wxGetApp().network_plugin_needs_restart(this))
+            return;
         if (wxGetApp().hot_reload_network_plugin()) {
             MessageDialog dlg(this, _L("Network plug-in reloaded successfully."), _L("Reload"), wxOK | wxICON_INFORMATION);
             dlg.ShowModal();

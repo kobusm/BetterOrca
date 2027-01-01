@@ -217,6 +217,8 @@ std::unique_ptr<UpgradeNetworkJob> DownloadProgressDialog::make_job() { return s
 
 void DownloadProgressDialog::on_finish()
 {
+    if (wxGetApp().network_plugin_needs_restart(nullptr))
+        return;
     if (wxGetApp().hot_reload_network_plugin()) {
         return;
     }

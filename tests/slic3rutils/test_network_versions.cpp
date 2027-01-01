@@ -8,6 +8,7 @@
 #include <cstddef>
 
 #include <catch2/catch_test_macros.hpp>
+#include "slic3r/Utils/BBLNetworkPlugin.hpp"
 #include "slic3r/Utils/bambu_networking.hpp"
 #include "slic3r/GUI/Jobs/PrintJob.hpp"
 #include "slic3r/GUI/DeviceCore/DevUtil.h"
@@ -248,6 +249,19 @@ TEST_CASE_METHOD(PluginFolderFixture, "Legacy series never adopts discovered bui
             REQUIRE_FALSE(info.is_loaded);
         }
     }
+}
+
+TEST_CASE("Only the legacy plug-in needs a restart to run again", "[NetworkVersions]")
+{
+    const std::string legacy = BAMBU_NETWORK_AGENT_VERSION_LEGACY;
+    CHECK_FALSE(BBLNetworkPlugin::needs_restart_for(legacy, false));
+    for (const std::string newer : {"02.08.04", "02.08.04.60", ""})
+        CHECK_FALSE(BBLNetworkPlugin::needs_restart_for(newer, true));
+#ifdef __APPLE__
+    CHECK(BBLNetworkPlugin::needs_restart_for(legacy, true));
+#else
+    CHECK_FALSE(BBLNetworkPlugin::needs_restart_for(legacy, true)); // really unloaded there
+#endif
 }
 
 TEST_CASE("Only a command the Bambu plug-in refused is explained as refused", "[BambuNetworking]")

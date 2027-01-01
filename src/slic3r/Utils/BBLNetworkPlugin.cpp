@@ -293,11 +293,27 @@ void* BBLNetworkPlugin::create_agent(const std::string& log_dir)
     }
 
     if (m_create_agent) {
+        const std::string version = get_version();
+        if (needs_restart_for(version)) {
+            BOOST_LOG_TRIVIAL(error) << __FUNCTION__ << ": plug-in " << version << " already ran, it needs a restart of the app";
+            return nullptr;
+        }
+        if (is_legacy_version(version))
+            m_legacy_agent_created = true;
         m_agent = m_create_agent(log_dir);
     }
 
     BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << ": created agent " << m_agent;
     return m_agent;
+}
+
+bool BBLNetworkPlugin::needs_restart_for(const std::string& version, bool legacy_agent_created)
+{
+#ifdef __APPLE__
+    return legacy_agent_created && is_legacy_version(version);
+#else
+    return false;
+#endif
 }
 
 int BBLNetworkPlugin::destroy_agent()

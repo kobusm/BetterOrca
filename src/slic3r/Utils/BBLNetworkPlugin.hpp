@@ -233,6 +233,17 @@ public:
     void* create_agent(const std::string& log_dir);
 
     /**
+     * Whether `version` can only be used after restarting the app.
+     *
+     * macOS never really unloads the plug-in: loading it again returns the copy already in memory, with
+     * what is left of its last run. The legacy plug-in crashes when an agent is created in such a copy,
+     * as one of its threads still writes to the log file that closed. Newer versions cope with it. A copy
+     * of the file does not help: two legacy copies clash and crash as well.
+     */
+    bool needs_restart_for(const std::string& version) const { return needs_restart_for(version, m_legacy_agent_created); }
+    static bool needs_restart_for(const std::string& version, bool legacy_agent_created);
+
+    /**
      * Destroy the shared agent handle.
      * @return 0 on success
      */
@@ -447,6 +458,7 @@ private:
 
     // Shared agent handle
     void* m_agent{nullptr};
+    bool  m_legacy_agent_created{false}; // ever, in this process: see needs_restart_for()
 
     // Load error state
     NetworkLibraryLoadError m_load_error;

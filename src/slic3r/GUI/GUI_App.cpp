@@ -2060,9 +2060,27 @@ void GUI_App::migrate_network_plugin_config()
     }
 }
 
+bool GUI_App::network_plugin_needs_restart(wxWindow* parent)
+{
+    if (!app_config || !BBLNetworkPlugin::instance().needs_restart_for(app_config->get_network_plugin_version()))
+        return false;
+    MessageDialog dlg(parent,
+        _L("This network plug-in version has already been used since the application was started, and can't be loaded again without a restart.\n\n"
+           "Please save your project and restart the application. Until then, the current network plug-in stays in use."),
+        _L("Restart Required"), wxOK | wxICON_INFORMATION);
+    dlg.ShowModal();
+    return true;
+}
+
 bool GUI_App::hot_reload_network_plugin()
 {
     BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << ": starting hot reload";
+
+    // Before anything is torn down, so that the plug-in in use keeps working.
+    if (app_config && BBLNetworkPlugin::instance().needs_restart_for(app_config->get_network_plugin_version())) {
+        BOOST_LOG_TRIVIAL(warning) << __FUNCTION__ << ": the configured version needs a restart, keeping the current plug-in";
+        return false;
+    }
 
     wxBusyCursor busy;
     wxBusyInfo info(_L("Reloading network plug-in..."), mainframe);
