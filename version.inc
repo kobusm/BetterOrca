@@ -17,7 +17,7 @@ endif()
 # The version of the fork itself, shown in Finder, the About window and the splash screen.
 # SoftFever_VERSION stays the OrcaSlicer version it is based on, since project files and
 # profiles are checked against it.
-set(BETTERORCA_VERSION "1.1.2")
+set(BETTERORCA_VERSION "1.1.3")
 
 if(NOT DEFINED BBL_INTERNAL_TESTING)
 set(BBL_INTERNAL_TESTING "0")
